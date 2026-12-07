@@ -35,7 +35,7 @@ class V2GetConfigSourceTest {
         assertEquals(V2GetConfigSource.guidOf(a), V2GetConfigSource.guidOf(a))
         assertNotEquals(V2GetConfigSource.guidOf(a), V2GetConfigSource.guidOf(b))
         assertTrue(V2GetConfigSource.isV2GetGuid(V2GetConfigSource.guidOf(a)))
-        assertTrue(V2GetConfigSource.isV2GetGuid(V2GetAuthManager.PROFILE_GUID))
+        assertTrue(V2GetConfigSource.isV2GetGuid(V2GetConfigSource.GUID_PREFIX + "abc123"))
         assertTrue(!V2GetConfigSource.isV2GetGuid("some-other-guid"))
         assertTrue(!V2GetConfigSource.isV2GetGuid(null))
     }

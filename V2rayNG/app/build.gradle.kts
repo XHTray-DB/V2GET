@@ -259,3 +259,22 @@ val checkGeoAssets = tasks.register("checkGeoAssets") {
 }
 tasks.matching { it.name.startsWith("merge") && it.name.endsWith("ReleaseAssets") }
     .configureEach { dependsOn(checkGeoAssets) }
+
+// An APK built without the tun2socks library installs and opens, then the VPN process fails on the first
+// connection: refuse such a release here.
+val checkNativeLibs = tasks.register("checkNativeLibs") {
+    val libsDir = layout.projectDirectory.dir("libs")
+    doLast {
+        val abis = (properties["ABI_FILTERS"] as? String)?.split(';')?.filter { it.isNotBlank() }
+            ?: listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+        val missing = abis.filter { abi -> libsDir.file("$abi/libhev-socks5-tunnel.so").asFile.let { !it.isFile || it.length() < 1 } }
+        if (missing.isNotEmpty()) {
+            throw GradleException(
+                "libhev-socks5-tunnel.so is missing from app/libs for: ${missing.joinToString()}. " +
+                    "Run `bash compile-hevtun.sh` and copy the repository's libs/* into V2rayNG/app/libs."
+            )
+        }
+    }
+}
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("ReleaseJniLibFolders") }
+    .configureEach { dependsOn(checkNativeLibs) }

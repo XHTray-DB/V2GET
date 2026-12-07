@@ -92,6 +92,17 @@ jobs:
         mkdir -p ../V2rayNG/app/libs
         cp libv2ray.aar ../V2rayNG/app/libs/
 
+    # Gradle packs native libraries from V2rayNG/app/libs only, while compile-hevtun.sh and its cache work in
+    # the repository's libs/. Without this copy the APK has no libhev-socks5-tunnel.so and the VPN process
+    # dies with UnsatisfiedLinkError when a connection starts.
+    - name: Copy libhevtun into the app
+      run: |
+        mkdir -p V2rayNG/app/libs
+        cp -r libs/* V2rayNG/app/libs/
+        for abi in arm64-v8a armeabi-v7a x86 x86_64; do
+          test -s "V2rayNG/app/libs/$abi/libhev-socks5-tunnel.so" || { echo "::error::libhev-socks5-tunnel.so missing for $abi"; exit 1; }
+        done
+
     - name: Setup Java
       uses: actions/setup-java@v6.1.0
       with:

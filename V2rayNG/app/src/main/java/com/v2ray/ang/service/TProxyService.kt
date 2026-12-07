@@ -35,8 +35,13 @@ class TProxyService(
         @Suppress("FunctionName")
         private external fun TProxyGetStats(): LongArray?
 
-        init {
+        // loadLibrary throws an Error, which `catch (e: Exception)` does not stop: it would end the VPN process.
+        private val libraryLoaded: Boolean = try {
             System.loadLibrary("hev-socks5-tunnel")
+            true
+        } catch (e: UnsatisfiedLinkError) {
+            LogUtil.e(AppConfig.TAG, "hev-socks5-tunnel library cannot be loaded", e)
+            false
         }
     }
 
@@ -44,6 +49,7 @@ class TProxyService(
      * Starts the tun2socks process with the appropriate parameters.
      */
     override fun startTun2Socks(): Boolean {
+        if (!libraryLoaded) return false
 //        LogUtil.i(AppConfig.TAG, "Starting HevSocks5Tunnel via JNI")
 
         return try {
@@ -67,7 +73,7 @@ class TProxyService(
      * The flag the native side sets before the start call returns and clears when its loop ends,
      * whether it was asked to end or gave up while setting itself up.
      */
-    override fun isTun2SocksRunning(): Boolean = try {
+    override fun isTun2SocksRunning(): Boolean = if (!libraryLoaded) false else try {
         TProxyIsRunning()
     } catch (e: UnsatisfiedLinkError) {
         // A native library built before this call existed cannot tell, and that must not read as a tunnel that failed.
@@ -119,6 +125,7 @@ class TProxyService(
      * Stops the tun2socks process
      */
     override fun stopTun2Socks() {
+        if (!libraryLoaded) return
         try {
             LogUtil.i(AppConfig.TAG, "TProxyStopService...")
             TProxyStopService()

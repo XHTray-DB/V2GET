@@ -41,8 +41,9 @@ open class FmtBase {
      * @return a map of query parameters
      */
     fun getQueryParam(uri: URI): Map<String, String> {
-        return uri.rawQuery.split("&")
-            .associate { it.split("=").let { (k, v) -> k to Utils.decodeURIComponent(v) } }
+        return uri.rawQuery.orEmpty().split("&")
+            .filter { it.isNotEmpty() }
+            .associate { it.substringBefore("=") to Utils.decodeURIComponent(it.substringAfter("=", "")) }
     }
 
     /**

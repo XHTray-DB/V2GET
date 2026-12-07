@@ -90,7 +90,7 @@ private fun gb(value: Double) = "%.1f".format(value)
  * name of its configuration. Two servers of one country are told apart by a number.
  */
 internal fun serverTitles(servers: List<V2GetServer>): Map<String, String> {
-    val numbers = NumberFormat.getInstance(Locale("fa"))
+    val numbers = NumberFormat.getInstance(Locale.forLanguageTag("fa"))
     val perCountry = servers.filter { it.countryCode.isNotBlank() }.groupBy { it.countryCode }
     return servers.associate { server ->
         val title = V2GetCountry.title(server.countryCode, server.name)
@@ -550,7 +550,7 @@ private fun SpeedCard(label: Int, icon: Int, connected: Boolean, speed: Long, to
 fun ServersTab(state: V2GetUiState, onConnect: (String) -> Unit, onDisconnect: () -> Unit) {
     val connected = state.connection == V2GetConnection.Connected
     val busy = state.connection != V2GetConnection.Disconnected
-    val count = NumberFormat.getInstance(Locale("fa")).format(state.servers.size)
+    val count = NumberFormat.getInstance(Locale.forLanguageTag("fa")).format(state.servers.size)
     val titles = serverTitles(state.servers)
     // The filter is one of the kinds the list holds; a kind that left the list falls back to all.
     var filter by remember { mutableStateOf<String?>(null) }
@@ -736,7 +736,7 @@ fun AccountTab(session: V2GetSession?, onCopyId: (String) -> Unit, onLogout: () 
                     Text(
                         text = when {
                             expiry == null -> stringResource(R.string.v2get_account_no_expiry)
-                            else -> stringResource(R.string.v2get_account_expires_on, session?.expiresAt?.take(10).orEmpty())
+                            else -> stringResource(R.string.v2get_account_expires_on, session.expiresAt.take(10))
                         },
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,

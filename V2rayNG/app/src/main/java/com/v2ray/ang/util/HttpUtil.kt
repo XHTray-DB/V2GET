@@ -199,7 +199,7 @@ object HttpUtil {
 
                     response.isSuccessful -> {
                         onResponseHeaders?.invoke(response.headers)
-                        return response.body?.string() ?: ""
+                        return response.body.string()
                     }
 
                     else -> {
@@ -295,7 +295,7 @@ object HttpUtil {
                     LogUtil.w(AppConfig.TAG, "Failed to download file, code=${response.code}, url=$url")
                     return false
                 }
-                val body = response.body ?: return false
+                val body = response.body
                 body.byteStream().use { input ->
                     targetFile.outputStream().use { output ->
                         input.copyTo(output)

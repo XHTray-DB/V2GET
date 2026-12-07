@@ -360,12 +360,23 @@ object V2GetConfigSource {
             MmkvManager.encodeSettings(KEY_SELECTED, selected)
             MmkvManager.setSelectServer(selected)
             if (downloadError == null) MmkvManager.encodeSettings(KEY_CACHE_LIST, primaryUris.joinToString("\n"))
+            // A new list: what was learned about the old one is dropped, every server is measured again.
+            V2GetHealth.clear()
             null
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "V2GetConfigSource: storing the profiles failed", e)
             "ذخیرهٔ کانفیگ ناموفق بود: ${e.javaClass.simpleName}: ${e.message.orEmpty()}"
         }
     }
+
+    /**
+     * The subscription is downloaded only when there is nothing to connect to: no stored server, or every one is bad.
+     * Otherwise the stored servers are used as they are.
+     */
+    fun needsRefresh(): Boolean = V2GetHealth.noHealthyLeft(loadServers().map { it.guid })
+
+    /** [refreshProfile] only when [needsRefresh]; null (success) when the stored servers are kept. */
+    fun refreshIfNeeded(): String? = if (needsRefresh()) refreshProfile() else null
 
     /** Signing out: every profile of the account and what was kept about them goes. */
     fun clear() {
@@ -375,5 +386,6 @@ object V2GetConfigSource {
         MmkvManager.encodeSettings(KEY_CACHE_LIST, "")
         MmkvManager.encodeSettings(KEY_CACHE_LIST2, "")
         MmkvManager.encodeSettings(KEY_COUNTRIES, "")
+        V2GetHealth.clear()
     }
 }

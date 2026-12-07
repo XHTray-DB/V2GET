@@ -96,7 +96,7 @@ class V2GetMainActivity : HelperBaseComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        if (!V2GetAuthManager.isLoggedIn()) {
+        if (!V2GetAuthManager.isLoggedIn() && !com.v2ray.ang.v2get.V2GetGuest.active()) {
             startActivity(Intent(this, V2GetLoginActivity::class.java))
             finish()
             return
@@ -199,6 +199,13 @@ class V2GetMainActivity : HelperBaseComponentActivity() {
             if (state.connection == V2GetConnection.Disconnected && startAfterStop) {
                 startAfterStop = false
                 requestStart()
+            }
+        }
+        LaunchedEffect(state.guestLimitHit) {
+            if (state.guestLimitHit) {
+                viewModel.stopRequested()
+                LauncherManager.stopService(this@V2GetMainActivity)
+                viewModel.refresh()
             }
         }
         LaunchedEffect(account.loggedOut) {

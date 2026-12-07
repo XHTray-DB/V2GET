@@ -142,12 +142,16 @@ class V2GetLoginActivity : BaseComponentActivity() {
         }
         // The design is written right to left, and the screens are Persian-only.
         V2GetThemeHost {
-            LoginScreen(state = state, onSubmit = viewModel::login)
+            LoginScreen(state = state, onSubmit = viewModel::login, onGuest = {
+                com.v2ray.ang.v2get.V2GetGuest.enter()
+                startActivity(Intent(this@V2GetLoginActivity, V2GetMainActivity::class.java))
+                finish()
+            })
         }
     }
 
     @Composable
-    private fun LoginScreen(state: V2GetLoginState, onSubmit: (String, String) -> Unit) {
+    private fun LoginScreen(state: V2GetLoginState, onSubmit: (String, String) -> Unit, onGuest: () -> Unit) {
         var username by rememberSaveable { mutableStateOf("") }
         var password by rememberSaveable { mutableStateOf("") }
         var showPassword by rememberSaveable { mutableStateOf(false) }
@@ -301,6 +305,14 @@ class V2GetLoginActivity : BaseComponentActivity() {
                 }
             }
             Spacer(Modifier.height(14.dp))
+            Text(
+                "ورود بدون حساب (تا ۱ گیگابایت در روز)",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                color = V2G.Rose,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().clickable(enabled = !state.loading, role = Role.Button, onClick = onGuest).padding(vertical = 12.dp),
+            )
             SupportCard(
                 title = stringResource(R.string.v2get_login_support),
                 body = stringResource(R.string.v2get_support_tap),

@@ -37,11 +37,13 @@ data class V2GetSession(
          * usage is the app's own count, up to date at once, and the panel only corrects its base. Read in any process.
          */
         fun loadLive(): V2GetSession? {
-            val session = load() ?: return null
+            val session = load() ?: return if (V2GetGuest.active()) V2GetGuest.session() else null
             return session.copy(usedBytes = session.usedBytes + V2GetTraffic.unconfirmedBytes())
         }
 
         fun save(session: V2GetSession) {
+            // A real sign-in ends guest mode.
+            if (session.token.isNotEmpty()) V2GetGuest.leave()
             MmkvManager.encodeSettings(KEY_USERNAME, session.username)
             MmkvManager.encodeSettings(KEY_QUOTA, session.quotaBytes)
             MmkvManager.encodeSettings(KEY_USED, session.usedBytes)

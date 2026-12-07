@@ -143,7 +143,8 @@ object V2GetAuthManager {
 
     /** GET /api/v1/user/account: the usage figures, checked against the panel. Blocking. */
     fun syncAccount(): SyncResult {
-        val session = V2GetSession.load() ?: return SyncResult.Unauthorized
+        val session = V2GetSession.load()
+            ?: return if (V2GetGuest.active()) SyncResult.Ok(V2GetGuest.session()) else SyncResult.Unauthorized
         if (!apiBase().startsWith("https://", ignoreCase = true)) return SyncResult.Failed("آدرس سرور HTTPS نیست")
         var conn: HttpURLConnection? = null
         return try {
@@ -370,6 +371,7 @@ object V2GetAuthManager {
     fun logout() {
         // Moment 2 of 4 (sign-out): the usage of the connection just stopped is waited for, then told to the panel,
         // before the account that owns it is forgotten.
+        V2GetGuest.leave()
         V2GetTraffic.settleBeforeSignOut()
         flushPending()
         V2GetSession.clear()

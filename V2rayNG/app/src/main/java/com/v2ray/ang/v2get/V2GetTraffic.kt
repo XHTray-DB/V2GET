@@ -40,7 +40,10 @@ object V2GetTraffic {
     data class Live(val up: Long = 0, val down: Long = 0, val upSpeed: Long = 0, val downSpeed: Long = 0)
 
     /** The core counts traffic while an account is signed in; the usage the panel is told comes from these counters. */
-    fun statsNeeded(): Boolean = V2GetAuthManager.isLoggedIn()
+    fun statsNeeded(): Boolean = V2GetAuthManager.isLoggedIn() || V2GetGuest.active()
+
+    /** A guest connection: counted on the phone against the daily limit, told to no panel. */
+    @Volatile private var guestMode = false
 
     /** A connection of the V2GET account starts: counting begins from zero. */
     @Synchronized
@@ -57,6 +60,7 @@ object V2GetTraffic {
         } else {
             null
         }
+        guestMode = sessionId == null && V2GetConfigSource.isV2GetGuid(selectedGuid) && V2GetGuest.active()
         if (sessionId == null) return
         // Moment 3 of 4 (connection starts): what a connection that died without ending left uncounted is written into a
         // report, and everything waiting is told to the panel.
@@ -87,7 +91,7 @@ object V2GetTraffic {
 
     @Synchronized
     fun add(stats: List<OutboundTrafficStat>) {
-        if (sessionId == null) return
+        if (sessionId == null && !guestMode) return
         var dUp = 0L
         var dDown = 0L
         stats.forEach { stat ->
@@ -104,6 +108,10 @@ object V2GetTraffic {
         up.addAndGet(dUp)
         down.addAndGet(dDown)
         writeLive(Live(totalUp.addAndGet(dUp), totalDown.addAndGet(dDown), (dUp / seconds).toLong(), (dDown / seconds).toLong()))
+        if (guestMode) {
+            V2GetGuest.addUsage(dUp + dDown)
+            return
+        }
         // Counted here, in the app, and shown at once: the screens do not wait for the panel to answer.
         writeUnreported(up.get() + down.get())
     }
@@ -111,6 +119,11 @@ object V2GetTraffic {
     /** Moment 4 of 4 (the connection ends): its usage goes to the panel, off the calling thread. */
     @Synchronized
     fun finish() {
+        if (guestMode) {
+            guestMode = false
+            writeLive(Live())
+            return
+        }
         val id = sessionId ?: return
         sessionId = null
         writeLive(Live())

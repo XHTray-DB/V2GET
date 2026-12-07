@@ -16,9 +16,8 @@ enum class EConfigType(val value: Int, val protocolScheme: String) {
     HYSTERIA(900, AppConfig.HYSTERIA),
     HTTP(10, AppConfig.HTTP),
 
-    // Fork-only type. Its value stays clear of the ranges upstream v2rayNG assigns so that a
-    // type added upstream later cannot collide with it on merge.
-    AETHER(500, AppConfig.AETHER),
+    // Fork-only types. Their values stay clear of the ranges upstream v2rayNG assigns so that a
+    // type added upstream later cannot collide with them on merge.
     POLICYGROUP(101, AppConfig.CUSTOM),
     PROXYCHAIN(102, AppConfig.CUSTOM);
 

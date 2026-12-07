@@ -12,7 +12,6 @@ import com.v2ray.ang.dto.CoreConfigContext.UnresolvedName.Reason.NO_SERVER
 import com.v2ray.ang.dto.CoreConfigContext.UnresolvedName.Reason.NOT_FOUND
 import com.v2ray.ang.dto.CoreConfigContext.UnresolvedName.Reason.SEVERAL
 import com.v2ray.ang.dto.entities.ProfileItem
-import com.v2ray.ang.enums.AetherProtocol
 import com.v2ray.ang.enums.EConfigType
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -22,40 +21,7 @@ import org.junit.jupiter.api.Test
 
 class CoreConfigContextBuilderTest {
 
-    private fun aether(name: String, protocol: AetherProtocol) =
-        ProfileItem.create(EConfigType.AETHER).apply { remarks = name; aetherProtocol = protocol.type }
-
     private val vless = ProfileItem.create(EConfigType.VLESS).apply { remarks = "vless"; server = "1.2.3.4"; serverPort = "443" }
-
-    @Test
-    fun aGroupKeepsItsFirstAetherProfileAndAnyWithTheSameSettings() {
-        val first = aether("warp", AetherProtocol.MASQUE)
-        val same = aether("warp again", AetherProtocol.MASQUE)
-        val other = aether("wg", AetherProtocol.WIREGUARD)
-
-        val (kept, leftOut) = CoreConfigContextBuilder.withOneAetherProfile(listOf(vless, first, other, same))
-
-        assertEquals(listOf(vless, first, same), kept)
-        assertEquals(listOf(other), leftOut)
-    }
-
-    @Test
-    fun aGroupKeepsTheSameTunnelStoredWithAListenPortOfItsOwn() {
-        // Profiles stored while each profile had a listen port of its own may carry one still; every core listens on the one port now.
-        val first = aether("warp", AetherProtocol.MASQUE)
-        val elsewhere = aether("warp on 20808", AetherProtocol.MASQUE).apply { aetherListenPort = "20808" }
-
-        val (kept, leftOut) = CoreConfigContextBuilder.withOneAetherProfile(listOf(first, elsewhere))
-
-        assertEquals(listOf(first, elsewhere), kept)
-        assertEquals(emptyList<ProfileItem>(), leftOut)
-    }
-
-    @Test
-    fun aGroupWithoutAetherIsUnchanged() {
-        assertEquals(listOf(vless) to emptyList<ProfileItem>(), CoreConfigContextBuilder.withOneAetherProfile(listOf(vless)))
-        assertEquals(emptyList<ProfileItem>() to emptyList<ProfileItem>(), CoreConfigContextBuilder.withOneAetherProfile(emptyList()))
-    }
 
     @Test
     fun aChainFindsItsHopsByTheirNamesInItsOrder() {
@@ -85,13 +51,13 @@ class CoreConfigContextBuilderTest {
         val nas = vless.copy(remarks = "nas", server = "nas")
         val blank = vless.copy(remarks = "blank", server = " ")
         val none = vless.copy(remarks = "none", server = null)
-        val warp = aether("warp", AetherProtocol.WIREGUARD)
+        val warp = vless.copy(remarks = "warp", server = "warp.example")
         val profiles = listOf(vless, local, nas, blank, none, warp).associateBy { it.remarks }
         fun hops(vararg names: String) = CoreConfigContextBuilder.proxyChainHops(names.toList()) { name, _ ->
             profiles[name]?.let { ByName.One(it) } ?: ByName.None
         }
 
-        // Any address goes, a name without a dot as well, which Xray dials; an Aether profile has none of its own.
+        // Any address goes, a name without a dot as well, which Xray dials.
         assertEquals(listOf(local, nas, warp, vless) to null, hops("local", "nas", "warp", "vless"))
         // None at all: the chain is refused, rather than run without that hop as it used to.
         assertEquals(listOf(vless) to CoreConfigContext.UnresolvedName("blank", NO_SERVER), hops("vless", "blank", "none"))
@@ -149,7 +115,7 @@ class CoreConfigContextBuilderTest {
     fun aHopIsAnyProfileButAChainAGroupOrACustomConfiguration() {
         val hops = listOf(
             EConfigType.VMESS, EConfigType.VLESS, EConfigType.TROJAN, EConfigType.SHADOWSOCKS, EConfigType.SOCKS,
-            EConfigType.HTTP, EConfigType.WIREGUARD, EConfigType.HYSTERIA2, EConfigType.AETHER,
+            EConfigType.HTTP, EConfigType.WIREGUARD, EConfigType.HYSTERIA2,
         )
         for (type in hops) {
             assertTrue(CoreConfigContextBuilder.takesAsHop(ProfileItem.create(type)), type.name)

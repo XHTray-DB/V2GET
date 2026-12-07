@@ -4,7 +4,7 @@
 2. D1: Storage & Databases → D1 SQL database → Create (اسم `v2get`). بعد داخل ورکر: Settings → Bindings → Add → D1 database، دیتابیس `v2get` را انتخاب کن و **Variable name = `DB`** بگذار. جدول‌ها را خود ورکر در اولین درخواست می‌سازد و لازم نیست چیزی اجرا کنی (همان دستورها در `schema.sql` هم هست).
    - **انتقال از KV:** باینیدینگ قدیمی `V2GET_KV` را نگه دار. هر کاربر و نشستی که هنوز توی D1 نیست، اولین بار که استفاده شد از KV خوانده و در D1 کپی می‌شود؛ رمز و مصرف و نشست‌ها همان می‌مانند و کسی لازم نیست دوباره وارد شود. وقتی همه کاربرها یک بار استفاده کردند (مثلاً یک هفته بعد، چون نشست‌ها ۷ روزه‌اند) باینیدینگ KV را پاک کن.
    - سقف رایگان D1: ۱۰۰٬۰۰۰ ردیف نوشتن و ۵ میلیون ردیف خواندن در روز، و شمارش مصرف اتمیک است.
-3. Settings → Variables and Secrets → Add: نوع **Secret**، اسم `ADMIN_SECRET`، مقدار یه رمز طولانی. (کانفیگ Aether از ورکر داده نمی‌شود؛ برنامه آن را از `conf.json` مخزن Pattconf می‌خواند.)
+3. Settings → Variables and Secrets → Add: نوع **Secret**، اسم `ADMIN_SECRET`، مقدار یه رمز طولانی.
 4. آدرس ورکر (مثل `https://v2get-api.xxx.workers.dev`) را در گیت‌هاب بگذار: Settings → Secrets and variables → Actions → Variables → `V2GET_API_URL`.
 
 ## ساخت کاربر (Termux)

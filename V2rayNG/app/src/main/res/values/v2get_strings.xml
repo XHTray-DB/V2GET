@@ -19,14 +19,14 @@
     <string name="v2get_default_user" translatable="false">کاربر ویژه</string>
     <string name="v2get_quota_remaining" translatable="false">سهمیه باقیمانده</string>
     <string name="v2get_gigabytes" translatable="false">%1$s گیگابایت</string>
-    <string name="v2get_core_badge" translatable="false">Aether Core Shield</string>
+    <string name="v2get_core_badge" translatable="false">Core Shield</string>
     <string name="v2get_status_disconnected" translatable="false">لمس برای اتصال</string>
     <string name="v2get_status_connecting" translatable="false">در حال اتصال…</string>
     <string name="v2get_status_connected" translatable="false">متصل شدید</string>
     <string name="v2get_connect_action" translatable="false">اتصال به V2GET</string>
     <string name="v2get_disconnect_action" translatable="false">قطع اتصال V2GET</string>
     <string name="v2get_protocol_title" translatable="false">پروتکل امن</string>
-    <string name="v2get_protocol_value" translatable="false">MASQUE / H2</string>
+    <string name="v2get_protocol_value" translatable="false">Xray</string>
     <string name="v2get_state_title" translatable="false">وضعیت</string>
     <string name="v2get_state_ready" translatable="false">آماده</string>
     <string name="v2get_state_active" translatable="false">فعال</string>
@@ -41,7 +41,7 @@
     <string name="v2get_account_used" translatable="false">مصرف شده: %1$s</string>
     <string name="v2get_account_remaining" translatable="false">باقیمانده: %1$s</string>
     <string name="v2get_account_plan_label" translatable="false">نوع اشتراک</string>
-    <string name="v2get_account_plan_value" translatable="false">شبکه اختصاصی Aether Turbo</string>
+    <string name="v2get_account_plan_value" translatable="false">شبکه اختصاصی Turbo</string>
     <string name="v2get_account_expires_label" translatable="false">اعتبار زمانی تا</string>
     <string name="v2get_account_quota_label" translatable="false">سقف مجاز حجم</string>
     <string name="v2get_account_logout" translatable="false">خروج از این حساب کاربری</string>

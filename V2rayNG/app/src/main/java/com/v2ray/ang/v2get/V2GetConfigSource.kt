@@ -6,7 +6,6 @@ import com.google.gson.JsonParser
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.enums.EConfigType
-import com.v2ray.ang.fmt.AetherFmt
 import com.v2ray.ang.fmt.Hysteria2Fmt
 import com.v2ray.ang.fmt.ShadowsocksFmt
 import com.v2ray.ang.fmt.SocksFmt
@@ -33,15 +32,14 @@ data class V2GetServer(
     val name: String,
     val protocol: String,
     val countryCode: String = "",
-    /** The kind of the profile (`AETHER`, `VLESS`, `VMESS`...), what the server list filters by. */
+    /** The kind of the profile (`VLESS`, `VMESS`...), what the server list filters by. */
     val family: String = "",
 )
 
 /**
  * Where the servers come from: the public `conf.json` of the Pattconf repository, read raw. Every link of the
- * file that the app can use (`aether://`, `vless://`, `vmess://`, `ss://`, `trojan://`, `hysteria2://` and the
- * like) is one server. The panel (worker) hands out no core settings; the file is the only source, and the app
- * has no built-in command.
+ * file that the app can use (`vless://`, `vmess://`, `ss://`, `trojan://`, `hysteria2://` and the like) is one
+ * server. The panel (worker) hands out no core settings; the file is the only source.
  */
 object V2GetConfigSource {
 
@@ -50,12 +48,11 @@ object V2GetConfigSource {
     /** The second file, rebuilt by the repository's action from the subscriptions, with only the servers that answered a TCP test. */
     const val CONFIG2_URL = "https://raw.githubusercontent.com/XHTray-DB/Pattconf/main/conf2.json"
 
-    /** Every profile of V2GET starts with this, the one single-profile build of the app (see [V2GetAuthManager.PROFILE_GUID]) included. */
-    const val GUID_PREFIX = "v2get-aether-"
+    /** Every profile of V2GET starts with this. */
+    const val GUID_PREFIX = "v2get-"
 
-    /** Written by the single-profile build: the one link of the last good download. Read as a fallback only. */
-    private const val KEY_CACHE = "V2GET_AETHER_URI_CACHE"
-    private const val KEY_CACHE_LIST = "V2GET_AETHER_URI_LIST_CACHE"
+    /** The links of the last good download of `conf.json`. */
+    private const val KEY_CACHE_LIST = "V2GET_URI_LIST_CACHE"
     private const val KEY_CACHE_LIST2 = "V2GET_CONFIG2_URI_LIST_CACHE"
     private const val KEY_SERVERS = "V2GET_SERVERS"
     private const val KEY_SELECTED = "V2GET_SELECTED_GUID"
@@ -64,7 +61,6 @@ object V2GetConfigSource {
 
     /** The schemes of the links a server can be made of, and what reads each of them. */
     private val PARSERS: Map<String, (String) -> ProfileItem?> = linkedMapOf(
-        EConfigType.AETHER.protocolScheme to AetherFmt::parse,
         EConfigType.VLESS.protocolScheme to VlessFmt::parse,
         EConfigType.VMESS.protocolScheme to VmessFmt::parse,
         EConfigType.SHADOWSOCKS.protocolScheme to ShadowsocksFmt::parse,
@@ -85,13 +81,6 @@ object V2GetConfigSource {
         RegexOption.IGNORE_CASE,
     )
 
-    /** The first `aether://` link in [text], or null. */
-    internal fun extractAetherUri(text: String): String? = extractAetherUris(text).firstOrNull()
-
-    /** Every `aether://` link in [text], in file order, each once. */
-    internal fun extractAetherUris(text: String): List<String> =
-        extractLinks(text).filter { it.startsWith(EConfigType.AETHER.protocolScheme, ignoreCase = true) }
-
     /**
      * Every link of a kind the app can use in [text], in file order, each once. The file may be plain lines or
      * JSON; a JSON writer's escapes of `&` and `/` are undone first.
@@ -110,11 +99,11 @@ object V2GetConfigSource {
     }
 
     /**
-     * What the screens show of a link that is not an Aether link: its name and a protocol line made of the
-     * profile's own fields, such as `VLESS / WS / TLS`.
+     * What the screens show of a link: its name and a protocol line made of the profile's own fields, such as
+     * `VLESS / WS / TLS`.
      */
     internal fun describe(uri: String, index: Int, profile: ProfileItem?): V2GetServer {
-        if (profile == null || profile.configType == EConfigType.AETHER) return describe(uri, index)
+        if (profile == null) return describe(uri, index)
         val line = listOf(profile.configType.name, profile.network, profile.security)
             .filter { !it.isNullOrBlank() && !it.equals("none", ignoreCase = true) && !it.equals("tcp", ignoreCase = true) }
             .joinToString(" / ") { it!!.uppercase() }
@@ -133,7 +122,7 @@ object V2GetConfigSource {
         val protocol = listOf(params["protocol"], params["transport"])
             .filter { !it.isNullOrBlank() }
             .joinToString(" / ") { it!!.uppercase() }
-        return V2GetServer(guidOf(uri), name.ifEmpty { "V2GET ${index + 1}" }, protocol, family = EConfigType.AETHER.name)
+        return V2GetServer(guidOf(uri), name.ifEmpty { "V2GET ${index + 1}" }, protocol)
     }
 
     fun isV2GetGuid(guid: String?): Boolean = guid != null && guid.startsWith(GUID_PREFIX)
@@ -203,7 +192,7 @@ object V2GetConfigSource {
                     o.get("name")?.asString.orEmpty(),
                     o.get("protocol")?.asString.orEmpty(),
                     countries[guid].orEmpty(),
-                    o.get("family")?.asString?.takeIf { it.isNotBlank() } ?: EConfigType.AETHER.name,
+                    o.get("family")?.asString.orEmpty(),
                 )
             }
         } catch (e: Exception) {
@@ -282,18 +271,15 @@ object V2GetConfigSource {
 
     /** Takes every server of the account off the phone, and with them what was kept of the files. */
     private fun removeAllServers() {
-        (loadServers().map { it.guid } + V2GetAuthManager.PROFILE_GUID).forEach { MmkvManager.tryRemoveServer(it) }
+        loadServers().map { it.guid }.forEach { MmkvManager.tryRemoveServer(it) }
         MmkvManager.encodeSettings(KEY_SERVERS, encodeServers(emptyList()))
         MmkvManager.encodeSettings(KEY_CACHE_LIST, "")
-        MmkvManager.encodeSettings(KEY_CACHE, "")
         MmkvManager.encodeSettings(KEY_SELECTED, "")
         saveCountries(emptyMap())
     }
 
     private fun cachedUris(): List<String> {
-        val list = MmkvManager.decodeSettingsString(KEY_CACHE_LIST).orEmpty()
-        if (list.isNotEmpty()) return extractLinks(list)
-        return MmkvManager.decodeSettingsString(KEY_CACHE).orEmpty().takeIf { it.isNotEmpty() }?.let { listOf(it) }.orEmpty()
+        return extractLinks(MmkvManager.decodeSettingsString(KEY_CACHE_LIST).orEmpty())
     }
 
     /**
@@ -361,7 +347,7 @@ object V2GetConfigSource {
         if (built.isEmpty()) return parseError ?: "هیچ کانفیگ معتبری در فایل نبود."
 
         return try {
-            val stale = (loadServers().map { it.guid } + V2GetAuthManager.PROFILE_GUID).filter { it !in built }
+            val stale = loadServers().map { it.guid }.filter { it !in built }
             built.values.forEach { (server, profile) -> MmkvManager.encodeServerConfig(server.guid, profile) }
             stale.forEach { MmkvManager.tryRemoveServer(it) }
             MmkvManager.encodeSettings(KEY_SERVERS, encodeServers(built.values.map { it.first }))
@@ -381,12 +367,11 @@ object V2GetConfigSource {
 
     /** Signing out: every profile of the account and what was kept about them goes. */
     fun clear() {
-        (loadServers().map { it.guid } + V2GetAuthManager.PROFILE_GUID).forEach { MmkvManager.tryRemoveServer(it) }
+        loadServers().map { it.guid }.forEach { MmkvManager.tryRemoveServer(it) }
         MmkvManager.encodeSettings(KEY_SERVERS, "")
         MmkvManager.encodeSettings(KEY_SELECTED, "")
         MmkvManager.encodeSettings(KEY_CACHE_LIST, "")
         MmkvManager.encodeSettings(KEY_CACHE_LIST2, "")
-        MmkvManager.encodeSettings(KEY_CACHE, "")
         MmkvManager.encodeSettings(KEY_COUNTRIES, "")
     }
 }

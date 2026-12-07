@@ -23,8 +23,8 @@
     <string name="v2get_upload" translatable="false">آپلود</string>
     <string name="v2get_unit_mbps" translatable="false">MB/s</string>
     <string name="v2get_no_value" translatable="false">--</string>
-    <string name="v2get_server_name" translatable="false">V2GET Cloud Aether</string>
-    <string name="v2get_server_detail" translatable="false">Aether MASQUE Turbo</string>
+    <string name="v2get_server_name" translatable="false">V2GET Cloud</string>
+    <string name="v2get_server_detail" translatable="false">V2GET Turbo</string>
     <string name="v2get_duration" translatable="false">مدت زمان اتصال</string>
     <string name="v2get_tunnel_mode" translatable="false">وضعیت هستهٔ تونل</string>
     <string name="v2get_tunnel_vpn" translatable="false">VPN (TUN)</string>
@@ -32,7 +32,6 @@
 
     <string name="v2get_servers_filter_all" translatable="false">همه سرورها (%1$s)</string>
     <string name="v2get_servers_empty" translatable="false">هنوز سروری دریافت نشده است. اینترنت را بررسی کنید و دوباره وارد این صفحه شوید.</string>
-    <string name="v2get_servers_filter_aether" translatable="false">Aether MASQUE</string>
     <string name="v2get_servers_best" translatable="false">گره برتر مسیریابی</string>
     <string name="v2get_servers_recommended" translatable="false">پیشنهادی</string>
     <string name="v2get_servers_protocol" translatable="false">پروتکل:</string>
@@ -64,7 +63,7 @@
     <string name="v2get_settings_title" translatable="false">تنظیمات</string>
     <string name="v2get_settings_subtitle" translatable="false">پیکربندی هوشمند ارتباط و مدیریت شبکه تونل</string>
     <string name="v2get_settings_core_section" translatable="false">هستهٔ فعال</string>
-    <string name="v2get_settings_core_title" translatable="false">هستهٔ Aether</string>
+    <string name="v2get_settings_core_title" translatable="false">هستهٔ Xray</string>
     <string name="v2get_settings_core_body" translatable="false">هسته و پارامترهای اتصال به‌صورت خودکار از پنل حساب شما دریافت می‌شود.</string>
     <string name="v2get_settings_network_section" translatable="false">تنظیمات کاربردی شبکه</string>
     <string name="v2get_settings_soon" translatable="false">به‌زودی</string>

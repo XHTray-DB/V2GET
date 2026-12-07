@@ -114,7 +114,7 @@ private fun FlagBox(countryCode: String, size: androidx.compose.ui.unit.Dp) {
     }
 }
 
-private fun familyLabel(family: String) = if (family == "AETHER") "Aether" else family
+private fun familyLabel(family: String) = family
 
 // ---------------------------------------------------------------------------------------------
 // Connect

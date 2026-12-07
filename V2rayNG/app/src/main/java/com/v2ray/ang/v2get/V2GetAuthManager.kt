@@ -11,11 +11,8 @@ import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** Signs in to the V2GET panel and turns the core settings it returns into the Aether profile the app runs. */
+/** Signs in to the V2GET panel and keeps the account session. */
 object V2GetAuthManager {
-
-    /** The profile of the single-server build. Servers now are [V2GetConfigSource.GUID_PREFIX] plus a hash; this id is still cleaned up. */
-    const val PROFILE_GUID = "v2get-aether-core-active"
 
     enum class LoginError { BAD_CREDENTIALS, SERVER, NETWORK, BAD_RESPONSE, NO_SERVER }
 

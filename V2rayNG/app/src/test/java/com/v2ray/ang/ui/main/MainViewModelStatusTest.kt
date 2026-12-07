@@ -6,7 +6,7 @@ import org.junit.jupiter.api.Test
 
 class MainViewModelStatusTest {
 
-    private val connecting = MainStatus.Connecting("The Aether core is still connecting")
+    private val connecting = MainStatus.Connecting("The core is still connecting")
 
     @Test
     fun aStartOrStopSignalSetsThePlainState() {

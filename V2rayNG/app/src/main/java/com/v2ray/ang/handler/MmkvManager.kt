@@ -276,7 +276,35 @@ object MmkvManager {
         if (json.isNullOrBlank()) {
             return null
         }
-        return JsonUtil.fromJsonSafe(json, ProfileItem::class.java)
+        val profile = JsonUtil.fromJsonSafe(json, ProfileItem::class.java) ?: return null
+        // A profile of a type this build no longer knows (the retired Aether type) parses with a null configType
+        // that Kotlin's non-null type does not show; it is treated as absent instead of crashing the caller.
+        val type: Any? = profile.configType
+        return if (type == null) null else profile
+    }
+
+    /**
+     * Removes the stored profiles that cannot be decoded in this build, as those of the retired Aether type: out of
+     * every group list, the selection when it is one of them, and their payloads. Meant to run once after an update.
+     *
+     * @return The number of profiles removed.
+     */
+    fun removeUnsupportedProfiles(): Int = withProfileIndexLock {
+        val unsupported = profileFullStorage.allKeys().orEmpty().filter { guid ->
+            !profileFullStorage.decodeString(guid).isNullOrBlank() && decodeServerConfig(guid) == null
+        }
+        if (unsupported.isEmpty()) return@withProfileIndexLock 0
+        val gone = unsupported.toHashSet()
+        mainStorage.allKeys().orEmpty()
+            .filter { it.startsWith(KEY_SUB_SERVER_PREFIX) }
+            .forEach { key ->
+                val subscriptionId = key.removePrefix(KEY_SUB_SERVER_PREFIX)
+                val list = decodeServerList(subscriptionId)
+                if (list.removeAll(gone)) persistServerList(list, subscriptionId)
+            }
+        if (getSelectServer() in gone) mainStorage.remove(KEY_SELECTED_SERVER)
+        removeProfilePayloads(unsupported)
+        unsupported.size
     }
 
 

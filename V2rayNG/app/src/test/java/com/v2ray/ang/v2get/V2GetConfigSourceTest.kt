@@ -10,24 +10,23 @@ import org.junit.jupiter.api.Test
 
 class V2GetConfigSourceTest {
 
-    private val a = "aether://?protocol=wg-over-masque&transport=h2&scan=balanced#Server%20A"
-    private val b = "aether://?protocol=wg-over-masque#B"
-    private val c = "aether://?protocol=wg-over-masque&scan=fast"
+    private val a = "vless://u@a.example:443?protocol=vless&transport=h2&security=tls#Server%20A"
+    private val b = "vless://u@b.example:443?protocol=vless#B"
+    private val c = "vless://u@c.example:443?security=tls"
 
     @Test
     fun everyLinkOfTheFileIsFoundOnceInFileOrder() {
         val file = "ss://x@1.2.3.4:1#a\n$a\nvless://y\n$b\n$a\n$c"
-        assertEquals(listOf(a, b, c), V2GetConfigSource.extractAetherUris(file))
-        assertEquals(a, V2GetConfigSource.extractAetherUri(file))
-        assertEquals(emptyList<String>(), V2GetConfigSource.extractAetherUris("ss://x@1.2.3.4:1#a"))
+        assertEquals(listOf("ss://x@1.2.3.4:1#a", a, "vless://y", b, c), V2GetConfigSource.extractLinks(file))
+        assertEquals(emptyList<String>(), V2GetConfigSource.extractLinks("nothing here"))
     }
 
     @Test
     fun linksInsideJsonAreFoundAndItsEscapesUndone() {
-        val json = """{"servers":["aether:\/\/?protocol=wg-over-masque\u0026scan=fast#One","$b"]}"""
+        val json = """{"servers":["vless:\/\/u@h.example:443?security=tls\u0026type=ws#One","$b"]}"""
         assertEquals(
-            listOf("aether://?protocol=wg-over-masque&scan=fast#One", b),
-            V2GetConfigSource.extractAetherUris(json),
+            listOf("vless://u@h.example:443?security=tls&type=ws#One", b),
+            V2GetConfigSource.extractLinks(json),
         )
     }
 
@@ -45,9 +44,9 @@ class V2GetConfigSourceTest {
     fun aServerIsNamedByItsFragmentAndKnownByItsProtocol() {
         val named = V2GetConfigSource.describe(a, 0)
         assertEquals("Server A", named.name)
-        assertEquals("WG-OVER-MASQUE / H2", named.protocol)
+        assertEquals("VLESS / H2", named.protocol)
         assertEquals("B", V2GetConfigSource.describe(b, 1).name)
-        assertEquals("WG-OVER-MASQUE", V2GetConfigSource.describe(b, 1).protocol)
+        assertEquals("VLESS", V2GetConfigSource.describe(b, 1).protocol)
         // No fragment: the place in the file names it.
         assertEquals("V2GET 3", V2GetConfigSource.describe(c, 2).name)
     }
@@ -90,14 +89,6 @@ class V2GetOtherProtocolsTest {
         val plain = ProfileItem.create(EConfigType.SHADOWSOCKS).apply { network = "tcp"; security = "none" }
         assertEquals("SHADOWSOCKS", V2GetConfigSource.describe("ss://x", 1, plain).protocol)
         assertEquals("V2GET 2", V2GetConfigSource.describe("ss://x", 1, plain).name)
-    }
-
-    @Test
-    fun anAetherLinkIsDescribedAsBefore() {
-        val aether = "aether://?protocol=wg-over-masque&transport=h2#Server%20A"
-        val server = V2GetConfigSource.describe(aether, 0, null)
-        assertEquals("AETHER", server.family)
-        assertEquals("Server A", server.name)
     }
 }
 

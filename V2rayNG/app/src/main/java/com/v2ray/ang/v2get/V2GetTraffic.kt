@@ -91,8 +91,8 @@ object V2GetTraffic {
         var dUp = 0L
         var dDown = 0L
         stats.forEach { stat ->
-            // The same outbounds the speed display leaves out: the core's second dial, direct and blocked traffic.
-            if (stat.tag == AppConfig.TAG_EXIT_NODE || stat.tag == AppConfig.TAG_DIRECT || stat.tag == AppConfig.TAG_BLOCKED) return@forEach
+            // The same outbounds the speed display leaves out: direct and blocked traffic.
+            if (stat.tag == AppConfig.TAG_DIRECT || stat.tag == AppConfig.TAG_BLOCKED) return@forEach
             when (stat.direction) {
                 AppConfig.UPLINK -> dUp += stat.value
                 AppConfig.DOWNLINK -> dDown += stat.value

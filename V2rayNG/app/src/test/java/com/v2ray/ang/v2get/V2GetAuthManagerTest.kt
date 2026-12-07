@@ -44,9 +44,9 @@ class V2GetAuthManagerTest {
 
     @Test
     fun theConfigurationLinkIsFoundInTheFile() {
-        val file = "ss://x@1.2.3.4:1#a\naether://?protocol=wg-over-masque&scan=balanced#n%20m\nvless://y"
-        assertEquals("aether://?protocol=wg-over-masque&scan=balanced#n%20m", V2GetConfigSource.extractAetherUri(file))
-        assertNull(V2GetConfigSource.extractAetherUri("ss://x@1.2.3.4:1#a"))
+        val file = "ss://x@1.2.3.4:1#a\nvless://u@h.example:443?security=tls#n%20m\nvless://y"
+        assertEquals(listOf("ss://x@1.2.3.4:1#a", "vless://u@h.example:443?security=tls#n%20m", "vless://y"), V2GetConfigSource.extractLinks(file))
+        assertEquals(emptyList<String>(), V2GetConfigSource.extractLinks("no links in this file"))
     }
 
     @Test

@@ -113,8 +113,7 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
                     MainServiceEvent.StateRunning, MainServiceEvent.StateStartSuccess -> {
                         // The core may have moved to another server by itself (see CoreServiceManager): the screens follow.
                         _uiState.update { it.copy(selectedGuid = V2GetConfigSource.selectedGuid()) }
-                        // Only a connection that carries traffic counts: an Aether server is announced as running while it
-                        // still scans, and only the start-success signal says it came up.
+                        // Only a connection that carries traffic counts: only the start-success signal says it came up.
                         if (event == MainServiceEvent.StateStartSuccess) {
                             _uiState.value.selectedGuid?.let { V2GetSettings.setLastGood(it) }
                         }
@@ -305,12 +304,9 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
     }
 
     /**
-     * Picks the server the connection starts on, as fast as a working one is found, in two stages with a hard time
-     * bound. Stage one tests only the Aether servers with a TCP connection: they have no real delay test, so an
-     * Aether server that answers is a server that connects, and the fastest one is chosen at once without touching
-     * the other servers. Only when no Aether server answered, stage two measures the rest: a TCP connection to every
-     * one (quick), then the real delay test (a request through the server itself) for the fastest few, a batch at a
-     * time. The servers not tested are kept in [alternatives] and tested in the background once the connection is up,
+     * Picks the server the connection starts on, as fast as a working one is found, with a hard time bound: a TCP
+     * connection to every server (quick), then the real delay test (a request through the server itself) for the
+     * fastest few, a batch at a time. The servers not tested are kept in [alternatives] and tested in the background once the connection is up,
      * so the person never waits for them. A server that cannot be tested by TCP (UDP based) is not dropped by the
      * first step. When no server passed the real test, the lowest TCP time wins; when nothing could be measured, the
      * selection stays as it was.
@@ -337,22 +333,9 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
                 }
             }
 
-            // Stage one: the Aether servers, TCP only. Their answer is the proof that they work.
-            val aether = servers.filter { !needsRealTest(it) }
+            // Every server: TCP first, then the real test for the fastest few.
             val tcp = HashMap<String, Long>()
-            if (aether.isNotEmpty()) {
-                val aetherGuids = aether.map { it.guid }
-                if (runServerTest(aetherGuids, onlyTcp = true, budgetMs = AETHER_TCP_BUDGET_MS) == false) return
-                tcp.putAll(readDelays(aetherGuids))
-                pickAetherWinner(servers, tcp)?.let { winner ->
-                    selectServer(winner)
-                    alternatives = all.filter { it != winner }
-                    return
-                }
-            }
-
-            // Stage two: every other server, TCP first, then the real test for the fastest few.
-            val others = servers.filter { needsRealTest(it) }
+            val others = servers
             val otherGuids = others.map { it.guid }
             if (otherGuids.isNotEmpty()) {
                 if (runServerTest(otherGuids, onlyTcp = true, budgetMs = TCP_BUDGET_MS) == false) return
@@ -391,9 +374,8 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
     private fun startBackgroundTests() {
         val connected = _uiState.value.selectedGuid
         val byGuid = _uiState.value.servers.associateBy { it.guid }
-        // Aether servers keep the TCP answer of the start as their result: they have no real test.
         val pending = alternatives.ifEmpty { _uiState.value.servers.map { it.guid } }
-            .filter { it != connected && byGuid[it]?.let { needsRealTest(it) } != false }
+            .filter { it != connected && byGuid[it] != null }
         // The running state is announced more than once for one connection: a test already under way is left alone.
         if (backgroundJob?.isActive == true) return
         alternatives = emptyList()
@@ -487,9 +469,6 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
         private const val COUNTRY_ATTEMPTS = 4
         private const val TCP_BUDGET_MS = 3_500L
 
-        /** The Aether servers are tested first and by TCP alone; they either answer at once or not at all. */
-        private const val AETHER_TCP_BUDGET_MS = 2_500L
-
         /** The one TCP test of the last good server. */
         private const val LAST_GOOD_BUDGET_MS = 1_500L
 
@@ -510,9 +489,6 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
         /** How long a "not running" answer is ignored after a start began: the daemon is still starting then. */
         internal const val START_GRACE_MS = 20_000L
 
-        /** Whether the real delay test applies to [server]: Aether servers have none, their TCP answer stands in for it. */
-        internal fun needsRealTest(server: V2GetServer): Boolean = server.family != "AETHER"
-
         /** The kinds of server a TCP connection says nothing about: they speak UDP. */
         private val TCP_UNTESTABLE = setOf("HYSTERIA2", "WIREGUARD")
 
@@ -524,11 +500,6 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
             val alive = servers.filter { (tcp[it.guid] ?: -1L) > 0L || it.family in TCP_UNTESTABLE }.map { it.guid }
             return alive.ifEmpty { servers.map { it.guid } }
         }
-
-        /** The Aether server whose TCP test answered fastest; null when none answered. */
-        internal fun pickAetherWinner(servers: List<V2GetServer>, tcp: Map<String, Long>): String? =
-            servers.filter { !needsRealTest(it) && (tcp[it.guid] ?: -1L) > 0L }
-                .minByOrNull { tcp.getValue(it.guid) }?.guid
 
         /**
          * The order the survivors get the real test in: the fastest TCP answer first, the ones a TCP test cannot judge

@@ -3,7 +3,7 @@
 *.jks
 
 # ...but the geo files the app ships are part of the project: a user must never have to download them.
-# Fill them once with `bash fetch-geo.sh` and commit them (the Psiphon list stays build-fetched).
+# Fill them once with `bash fetch-geo.sh` and commit them.
 !V2rayNG/app/src/main/assets/geosite.dat
 !V2rayNG/app/src/main/assets/geoip.dat
 !V2rayNG/app/src/main/assets/geoip-only-cn-private.dat
@@ -74,5 +74,3 @@ V2rayNG/app/google-services.json
 Thumbs.db
 .DS_Store
 
-# Written by fetch-psiphon-servers.sh for every build beside psiphon_servers.dat (which *.dat covers).
-V2rayNG/app/src/main/assets/psiphon_servers.stamp

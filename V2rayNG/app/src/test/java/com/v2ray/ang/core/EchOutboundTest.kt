@@ -114,7 +114,7 @@ class EchOutboundTest {
         val invalid = """{"tag": "proxy"}"""
         assertNull(EchOutbound.validate(profile(invalid, security = AppConfig.REALITY)))
         assertNull(EchOutbound.validate(profile(invalid, security = null)))
-        for (configType in listOf(EConfigType.SOCKS, EConfigType.HTTP, EConfigType.WIREGUARD, EConfigType.AETHER)) {
+        for (configType in listOf(EConfigType.SOCKS, EConfigType.HTTP, EConfigType.WIREGUARD)) {
             assertNull(EchOutbound.validate(profile(invalid, configType = configType)), configType.name)
         }
         // Trojan uses it under TLS, and Hysteria2 always runs over TLS: a blank security is saved as TLS.

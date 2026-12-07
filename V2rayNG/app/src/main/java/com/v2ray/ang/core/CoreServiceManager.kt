@@ -33,7 +33,6 @@ import com.v2ray.ang.service.NetworkMonitor
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.v2get.V2GetConfigSource
 import com.v2ray.ang.v2get.V2GetCountry
-import com.v2ray.ang.v2get.V2GetRecovery
 import com.v2ray.ang.v2get.V2GetServerStats
 import com.v2ray.ang.v2get.V2GetSettings
 import com.v2ray.ang.v2get.V2GetTraffic
@@ -56,14 +55,6 @@ import java.net.InetSocketAddress
 
 object CoreServiceManager {
 
-    private const val AETHER_WARM_UP_MS = 30_000L
-
-    /** V2GET: how long after a line that tells of a lost tunnel the tunnel is tried, so a core that mends itself is left alone. */
-    private const val LOSS_SETTLE_MS = 2_000L
-
-    /** V2GET: the least time between two such checks. */
-    private const val LOSS_CHECK_COOLDOWN_MS = 15_000L
-
     /** V2GET: how many times one run moves to another server by itself. */
     private const val MAX_SERVER_SWITCHES = 3
 
@@ -81,8 +72,6 @@ object CoreServiceManager {
     private val mMsgReceive = ReceiveMessageHandler()
     private var currentConfig: ProfileItem? = null
 
-    /** The Aether core the running configuration depends on, null when it has no Aether outbound. */
-    private var currentAether: AetherCore? = null
     private var processFinder: XrayProcessFinder? = null
     private var browserDialer: IDialerService? = null
 
@@ -91,31 +80,15 @@ object CoreServiceManager {
     private var networkMonitor: NetworkMonitor? = null
     private val connectionTestScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    /** Owns the Aether warm-up wait; cancelled on every start and stop so a stale wait cannot report. */
-    private val aetherScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
     // V2GET: owns the loop that reads the core's traffic counters for the account's usage; ended with the connection.
     private val trafficScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var aetherWarmUpJob: Job? = null
-
-    /** Set once an Aether exit has stopped the service, so a second report of the same exit is a no-op. */
-    @Volatile
-    private var aetherExitHandled = false
 
     @Volatile
     private var isReloading = false
 
-    // V2GET: the recovery of a dropped Aether tunnel: its scope, the check of a lost tunnel under way, and whether the
-    // core of this run has come up yet (a core that dies before that is a start that failed, not a drop).
+    // V2GET: the scope of the dead-tunnel watch and of the reloads it asks for.
     private val recoveryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var lossCheckJob: Job? = null
     private var healthJob: Job? = null
-
-    @Volatile
-    private var aetherWasReady = false
-
-    @Volatile
-    private var lastLossCheckAt = 0L
 
     // V2GET: the servers this run gave up on, and how many times it moved to another one by itself.
     private val failedServers = mutableSetOf<String>()
@@ -231,8 +204,8 @@ object CoreServiceManager {
             kotlinx.coroutines.delay(HEALTH_FIRST_MS)
             var failures = 0
             while (isActive && isRunning()) {
-                // A reload or an Aether warm-up is under way: nothing is judged until it is over.
-                if (isReloading || isAetherWarmingUp()) {
+                // A reload is under way: nothing is judged until it is over.
+                if (isReloading) {
                     failures = 0
                     kotlinx.coroutines.delay(HEALTH_FAIL_EVERY_MS)
                     continue
@@ -289,9 +262,8 @@ object CoreServiceManager {
     }
 
     /**
-     * Builds the configuration and starts Xray and the Aether core on it. A reload passes [goesOn], which says
-     * whether it still goes on; it is asked once the configuration is built and again once the ports of its
-     * Aether session were checked, the two steps that can take seconds.
+     * Builds the configuration and starts Xray on it. A reload passes [goesOn], which says
+     * whether it still goes on; it is asked once the configuration is built, the step that can take seconds.
      *
      * @return false when [goesOn] said no; nothing of this attempt was started then.
      */
@@ -316,12 +288,9 @@ object CoreServiceManager {
         // meanwhile owns the cores, which a reload must leave alone from here on.
         if (!goesOn()) return false
 
-        cancelAetherWarmUp()
         // Starting a configuration ends the config tests, whatever the configuration: that is what a start
-        // means to the user, and the tests spawn Aether cores of their own, which a session's core must not
-        // come up beside, on the same key or with Psiphon on the same datastore. The same goes for the test
-        // phase of subscription updates, whose downloads go on. A reload keeps the session's place and
-        // leaves the tests alone.
+        // means to the user. The same goes for the test phase of subscription updates, whose downloads go on.
+        // A reload keeps the session's place and leaves the tests alone.
         if (!isReload) {
             MessageHelper.sendMsg2TestService(service, TestServiceMessage(key = AppConfig.MSG_MEASURE_CONFIG_CANCEL))
             MessageHelper.sendMsg2SubscriptionService(
@@ -329,91 +298,9 @@ object CoreServiceManager {
                 SubscriptionUpdateMessage(AppConfig.MSG_SUB_UPDATE_CANCEL_TEST, forcedUpdate = false)
             )
         }
-        // One core serves every Aether outbound of the configuration: the selected profile itself, a hop
-        // of its chain, a routing target, a policy-group member, or the SOCKS outbounds of a custom
-        // configuration that asks for it with aetherCommand. It listens on the port its arguments name.
-        val aether = result.aetherCore
-        if (aether != null) {
-            if (!AetherCoreManager.isSupported(service)) {
-                throw StartFailure(service.getString(R.string.aether_unsupported_abi))
-            }
-            // A command the core could not run as told, or a port Xray would take first: see refusalOf, which
-            // checks them in the editor's order.
-            AetherCoreManager.refusalOf(aether, result.content)?.let { refusal ->
-                refuseAether(service, guid, isReload, refusal.reason) { service.getString(refusal.message, refusal.argument) }
-            }
-        }
-        // A reload still has the previous session's core; it ends before Xray starts again. The new core,
-        // if any, starts once Xray listens, see launchNativeCore.
-        AetherCoreManager.stop()
-        if (aether != null) {
-            checkAetherPorts(service, guid, aether, result.content, isReload)
-            // The check can take seconds. A reload starts Xray again only while the monitor that asked for it is
-            // still the service's (the handover rule of NetworkMonitor): a stop that came meanwhile owns what follows.
-            if (!goesOn()) return false
-        }
 
-        try {
-            launchNativeCore(service, guid, config, aether, result.content, vpnInterface, isReload)
-        } catch (e: Exception) {
-            // Setup failed after this attempt spawned the Aether process; release it with the rest.
-            AetherCoreManager.stop()
-            throw e
-        }
+        launchNativeCore(service, guid, config, result.content, vpnInterface, isReload)
         return true
-    }
-
-    /**
-     * Refuses the session, for [reason] in the log and with [message] on the main screen. A reload still has the
-     * previous session's core, which without Xray serves nothing; it ends too.
-     */
-    private fun refuseAether(service: Service, guid: String, isReload: Boolean, reason: String, message: () -> String): Nothing {
-        LogUtil.w(
-            AppConfig.TAG,
-            "StartCore-Manager: ${service.javaClass.simpleName} ${if (isReload) "reload" else "start"} refused, $reason, guid=$guid"
-        )
-        AetherCoreManager.stop()
-        throw StartFailure(message())
-    }
-
-    /**
-     * Refuses the session when something else holds a loopback port it takes; see
-     * AetherCoreManager.checkSessionPorts. Nothing of the session runs yet, and a reload has stopped Xray
-     * and the previous core already, so a refusal leaves nothing running.
-     */
-    @Throws(Exception::class)
-    private fun checkAetherPorts(service: Service, guid: String, aether: AetherCore, content: String, isReload: Boolean) {
-        val attempt = "${service.javaClass.simpleName} ${if (isReload) "reload" else "start"}"
-        val ports = AetherCoreManager.sessionPorts(aether, content)
-        // Leak prevention: Xray's Aether outbounds dial the core's port as soon as Xray starts, before the core
-        // binds it, so a program listening there would take that traffic. The ports are therefore checked before
-        // Xray starts, and the start waits for the check, on the main thread of onStartCommand as well, at most
-        // PORT_CHECK_WAIT_MS: the check runs on the core's executor, behind the stop of the previous core.
-        val check = AetherCoreManager.checkSessionPorts(
-            service,
-            aether,
-            ports,
-            afterProbes = !isReload,
-            timeoutMs = AetherCoreManager.PORT_CHECK_WAIT_MS,
-        )
-        when (check) {
-            AetherCoreManager.PortCheck.Free -> Unit
-            is AetherCoreManager.PortCheck.Taken -> {
-                LogUtil.w(AppConfig.TAG, "StartCore-Manager: $attempt refused, port ${check.port} of the Aether session is taken, guid=$guid")
-                throw StartFailure(service.getString(AetherCoreManager.takenMessage(check), check.port))
-            }
-
-            is AetherCoreManager.PortCheck.Unchecked -> {
-                val refused = "StartCore-Manager: $attempt refused, the ports of the Aether session could not be checked"
-                val cause = check.cause
-                if (cause != null) {
-                    LogUtil.w(AppConfig.TAG, "$refused, guid=$guid", cause)
-                } else {
-                    LogUtil.w(AppConfig.TAG, "$refused within ${AetherCoreManager.PORT_CHECK_WAIT_MS} ms, guid=$guid")
-                }
-                throw IllegalStateException("The ports of the Aether session could not be checked", cause)
-            }
-        }
     }
 
     @Throws(Exception::class)
@@ -421,13 +308,11 @@ object CoreServiceManager {
         service: Service,
         guid: String,
         config: ProfileItem,
-        aether: AetherCore?,
         content: String,
         vpnInterface: ParcelFileDescriptor?,
         isReload: Boolean,
     ) {
         currentConfig = config
-        currentAether = aether
         var tunFd = vpnInterface?.fd ?: 0
         val dialerMode = BrowserDialerMode.from(config.browserDialerMode)
         val dialerAddr = if (dialerMode != null) {
@@ -449,18 +334,9 @@ object CoreServiceManager {
             error("Core failed to start")
         }
 
-        // The Aether core dials out through an inbound of Xray, which listens once the start returns, so
-        // the core starts after it rather than spending its first dials on a port nobody listens on yet.
-        if (aether != null) {
-            // The tests were told to stop as this start began; the session's core waits for their cores to be gone.
-            aetherExitHandled = false
-            aetherWasReady = false
-            if (!isReload) {
-                V2GetRecovery.reset()
-                failedServers.clear()
-                serverSwitches = 0
-            }
-            AetherCoreManager.start(service, aether, afterProbes = !isReload) { onAetherExit(guid) }
+        if (!isReload) {
+            failedServers.clear()
+            serverSwitches = 0
         }
 
         if (browserDialer != null) {
@@ -481,116 +357,12 @@ object CoreServiceManager {
             else -> {}
         }
 
-        if (aether != null) {
-            announceAetherWarmUp(service, guid, isReload)
-        } else if (!isReload) {
+        if (!isReload) {
             V2GetServerStats.report(guid, true)
             MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_START_SUCCESS, "")
         }
         NotificationManager.startSpeedNotification()
         LogUtil.i(AppConfig.TAG, "StartCore-Manager: Core started successfully")
-    }
-
-    /**
-     * Xray is up as soon as it starts, but an Aether profile carries no traffic until the Aether
-     * process has scanned and connected, which can take minutes. Clients are told the service is
-     * running right away, the main screen and the notification show the connecting state, and the
-     * start-success signal follows once the Aether SOCKS listener accepts connections.
-     */
-    private fun announceAetherWarmUp(service: Service, guid: String, isReload: Boolean) {
-        val connecting = service.getString(R.string.aether_core_connecting)
-        MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_RUNNING, "")
-        MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_CONNECTING, connecting)
-        NotificationManager.setStatusLine(connecting)
-        aetherWarmUpJob = aetherScope.launch {
-            var listening = false
-            var toldSlow = false
-            while (isActive && !listening && AetherCoreManager.isRunning) {
-                listening = AetherCoreManager.awaitListening(AETHER_WARM_UP_MS)
-                // V2GET: a server that is still not carrying traffic after the first wait is told to the panel as one that did not come up.
-                if (!listening && !toldSlow) {
-                    toldSlow = true
-                    V2GetServerStats.report(guid, false)
-                }
-            }
-            when (AetherCoreManager.warmUpOutcome(listening, isActive, isRunning())) {
-                AetherCoreManager.WarmUpOutcome.ABANDONED -> Unit
-                // The core's exit callback reports it as well; the service stops on whichever comes first.
-                AetherCoreManager.WarmUpOutcome.CORE_EXITED -> onAetherExit(guid)
-                AetherCoreManager.WarmUpOutcome.LISTENING -> {
-                    aetherWasReady = true
-                    V2GetServerStats.report(guid, true)
-                    NotificationManager.setStatusLine(null)
-                    val ready = if (isReload) AppConfig.MSG_STATE_RUNNING else AppConfig.MSG_STATE_START_SUCCESS
-                    MessageHelper.sendMsg2UI(service, ready, "")
-                }
-            }
-        }
-    }
-
-    private fun isAetherWarmingUp(): Boolean = aetherWarmUpJob?.isActive == true
-
-    private fun cancelAetherWarmUp() {
-        aetherWarmUpJob?.cancel()
-        aetherWarmUpJob = null
-        NotificationManager.setStatusLine(null)
-    }
-
-    /**
-     * Stops the service once the Aether core is gone while Xray still runs. Reached from the
-     * core's exit callback and from the warm-up wait, so the stop happens once per session.
-     */
-    private fun onAetherExit(guid: String) {
-        val control = serviceControl?.get() ?: return
-        val service = control.getService()
-        ContextCompat.getMainExecutor(service).execute {
-            if (aetherExitHandled || AetherCoreManager.isRunning || !isRunning() || serviceControl?.get() !== control) return@execute
-            // V2GET: a core that had come up and then died is brought back at once, as long as it did not end for a
-            // reason a restart does not mend (an ECH key it lacks, Tor or Psiphon inside it ended) and the tries last.
-            if ((aetherWasReady || V2GetRecovery.recent(System.currentTimeMillis())) && !AetherCoreManager.endedForGood &&
-                recoverAether("the core exited")
-            ) {
-                return@execute
-            }
-            aetherExitHandled = true
-            V2GetServerStats.report(guid, false)
-            LogUtil.e(
-                AppConfig.TAG,
-                "StartCore-Manager: Aether core exited while running, stopping ${service.javaClass.simpleName}, guid=$guid"
-            )
-            MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_START_FAILURE, AetherCoreManager.stoppedMessage(service))
-            control.stopService()
-        }
-    }
-
-
-    /**
-     * V2GET: brings the Aether tunnel back at once, the way a network handover does: Xray and the core are started
-     * again in place, and the service, the notification and the VPN interface stay up. The tries are limited, see
-     * [V2GetRecovery]. Returns false when none is made (no budget left, a reload under way already, no monitor).
-     */
-    private fun recoverAether(reason: String): Boolean {
-        val monitor = networkMonitor ?: return false
-        if (!claimReload(askedBy = monitor)) return false
-        val wait = V2GetRecovery.take(System.currentTimeMillis())
-        if (wait == null) {
-            // The tries on this server are spent: with Zero-Drop on, the run moves to another server instead of stopping.
-            val next = pickAnotherServer()
-            if (next == null) {
-                isReloading = false
-                LogUtil.w(AppConfig.TAG, "StartCore-Manager: Aether recovery given up, the tries of the last minutes are spent ($reason)")
-                return false
-            }
-            LogUtil.w(AppConfig.TAG, "StartCore-Manager: Aether recovery moves to another server ($reason), guid=$next")
-            recoveryScope.launch { reloadCore(monitor) }
-            return true
-        }
-        LogUtil.w(AppConfig.TAG, "StartCore-Manager: Aether recovery in $wait ms: $reason")
-        recoveryScope.launch {
-            kotlinx.coroutines.delay(wait)
-            reloadCore(monitor)
-        }
-        return true
     }
 
     /**
@@ -612,29 +384,7 @@ object CoreServiceManager {
             ?: return null
         if (!V2GetConfigSource.selectServer(next)) return null
         serverSwitches++
-        V2GetRecovery.reset()
         return next
-    }
-
-    /**
-     * V2GET: a line of the Aether core's output. One that tells of a lost tunnel starts a check, a few seconds on,
-     * which tries the tunnel itself; only a tunnel that does not answer is brought back, so a line that was noise
-     * restarts nothing. Called on the core's output thread.
-     */
-    fun onCoreOutput(line: String) {
-        if (!V2GetRecovery.looksLikeLoss(line)) return
-        if (lossCheckJob?.isActive == true) return
-        if (System.currentTimeMillis() - lastLossCheckAt < LOSS_CHECK_COOLDOWN_MS) return
-        lossCheckJob = recoveryScope.launch {
-            kotlinx.coroutines.delay(LOSS_SETTLE_MS)
-            lastLossCheckAt = System.currentTimeMillis()
-            if (!isRunning() || isReloading || isAetherWarmingUp() || !AetherCoreManager.isRunning || currentAether == null) return@launch
-            if (tunnelAnswers()) {
-                LogUtil.i(AppConfig.TAG, "StartCore-Manager: the core told of a lost tunnel, the tunnel answers; nothing to do")
-                return@launch
-            }
-            recoverAether("the tunnel does not answer")
-        }
     }
 
     /** True when a request through the tunnel is answered, tried twice. */
@@ -668,7 +418,6 @@ object CoreServiceManager {
         // First, so that nothing further down posts the notification again: the proxy-only and the
         // root service tear down in onDestroy, out of the foreground already, where a post outlives them.
         NotificationManager.cancelNotification()
-        cancelAetherWarmUp()
         // V2GET: the last counters go into the total before the core stops, and the total goes to the panel.
         try {
             if (isRunning()) queryAllOutboundTrafficStats()
@@ -676,7 +425,6 @@ object CoreServiceManager {
             LogUtil.e(AppConfig.TAG, "StartCore-Manager: last traffic query failed", e)
         }
         V2GetTraffic.finish()
-        AetherCoreManager.stop()
 
         if (isRunning()) {
             CoroutineScope(Dispatchers.IO).launch {
@@ -764,7 +512,7 @@ object CoreServiceManager {
             if (launchCore(service, tunFd, isReload = true, goesOn = { ReloadOutcome.goesOn(askedBy = askedBy, current = networkMonitor) })) {
                 LogUtil.i(AppConfig.TAG, "StartCore-Manager: Core reload finished")
             } else {
-                LogUtil.i(AppConfig.TAG, "StartCore-Manager: Core reload given up, the service was stopped while the configuration was built or the Aether ports were checked")
+                LogUtil.i(AppConfig.TAG, "StartCore-Manager: Core reload given up, the service was stopped while the configuration was built")
             }
         } catch (e: Exception) {
             val message = e.message?.takeUnless { it.isBlank() } ?: e.javaClass.simpleName
@@ -828,13 +576,11 @@ object CoreServiceManager {
             if (networkMonitor != null) return@execute
             LogUtil.w(
                 AppConfig.TAG,
-                "StartCore-Manager: ${service.javaClass.simpleName} was stopped during a reload, releasing the cores the reload started, " +
+                "StartCore-Manager: ${service.javaClass.simpleName} was stopped during a reload, releasing the core the reload started, " +
                     "guid=${MmkvManager.getSelectServer()}"
             )
             NotificationManager.cancelNotification()
             trafficScope.coroutineContext.cancelChildren()
-            cancelAetherWarmUp()
-            AetherCoreManager.stop()
             try {
                 coreController.stopLoop()
             } catch (e: Exception) {
@@ -916,16 +662,6 @@ object CoreServiceManager {
 
         connectionTestScope.coroutineContext.cancelChildren()
         connectionTestScope.launch {
-            // The same budget every other profile's probe gets; a tunnel still scanning past it is reported, not waited for.
-            if (currentAether != null && !AetherCoreManager.awaitListening(AetherDelayTester.TEST_BUDGET_MS)) {
-                val reason = if (AetherCoreManager.isRunning) R.string.aether_core_connecting else R.string.aether_core_stopped
-                val stalled = ConnectionTestResult(delayMillis = -1L, errorMessage = service.getString(reason))
-                withContext(Dispatchers.Main.immediate) {
-                    MessageHelper.sendMsg2UI(service, AppConfig.MSG_MEASURE_DELAY_RESULT, stalled, requestId)
-                }
-                return@launch
-            }
-
             var time = -1L
             var errorStr = ""
 
@@ -1066,14 +802,6 @@ object CoreServiceManager {
                     if (isOrderedBroadcast) resultCode = Activity.RESULT_OK
                     if (isServiceRunning()) {
                         MessageHelper.sendMsg2UI(serviceControl.getService(), AppConfig.MSG_STATE_RUNNING, "")
-                        if (isAetherWarmingUp()) {
-                            val service = serviceControl.getService()
-                            MessageHelper.sendMsg2UI(
-                                service,
-                                AppConfig.MSG_STATE_CONNECTING,
-                                service.getString(R.string.aether_core_connecting)
-                            )
-                        }
                     } else {
                         MessageHelper.sendMsg2UI(serviceControl.getService(), AppConfig.MSG_STATE_NOT_RUNNING, "")
                     }

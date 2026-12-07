@@ -144,17 +144,6 @@ class MainViewModel(
 
     private val initialPageReady = CompletableDeferred<Unit>()
 
-    /**
-     * PattNG: the names the Aether editor gives the WARP protocols, which the rows of Aether profiles show. Declared
-     * before init, whose work off the main thread reads it: a delegate declared after it may not be there yet.
-     */
-    private val aetherProtocolLabel by lazy {
-        aetherProtocolLabels(
-            dataSource.getStringArray(R.array.aether_protocol_entries),
-            dataSource.getStringArray(R.array.aether_protocol_values),
-        )
-    }
-
     // ---------- Service events ----------
     init {
         collectServiceEvents()
@@ -179,8 +168,8 @@ class MainViewModel(
             }
 
             is MainServiceEvent.StateStartFailure -> {
-                // The daemon attaches a reason only when it is a localized resource string, e.g.
-                // the Aether core stopping or missing on this ABI; the generic text is the fallback.
+                // The daemon attaches a reason only when it is a localized resource string;
+                // the generic text is the fallback.
                 if (!event.message.isNullOrBlank()) {
                     toastError(event.message)
                 } else {
@@ -516,7 +505,6 @@ class MainViewModel(
             buildServerRowUiModel(
                 server = server,
                 subscriptionRemarks = subscriptionRemarks[server.profile.subscriptionId].orEmpty(),
-                aetherProtocolLabel = aetherProtocolLabel,
             )
         }
     }

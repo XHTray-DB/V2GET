@@ -370,6 +370,7 @@ class V2GetMainActivity : HelperBaseComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
             checkAndRequestPermission(PermissionType.ACCESS_LOCAL_NETWORK) {}
         }
-        LauncherManager.startService(this, V2GetConfigSource.selectedGuid() ?: V2GetAuthManager.PROFILE_GUID)
+        val guid = V2GetConfigSource.selectedGuid() ?: return
+        LauncherManager.startService(this, guid)
     }
 }

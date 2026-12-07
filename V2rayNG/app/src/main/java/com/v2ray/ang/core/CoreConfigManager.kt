@@ -42,31 +42,15 @@ object CoreConfigManager {
                     errorMessage = "Failed to build config context"
                 )
             if (configContext.isCustom) {
-                return buildV2rayCustomConfig(configContext, routeAether = true)
+                return buildV2rayCustomConfig(configContext)
             }
             val unresolved = configContext.resolvedOutbounds.firstNotNullOfOrNull { it.unresolvedHop } ?: configContext.unresolvedTarget
             unresolvedNameFailure(context, guid, unresolved)?.let { return it }
-            val dependency = AetherDependency.of(configContext.resolvedOutbounds)
-            aetherFailure(context, guid, dependency)?.let { return it }
-            if (takesExitNodeName(dependency, configContext.resolvedOutbounds)) return exitNodeNameFailure(context, guid)
             val v2rayConfig = buildUnifiedConfig(configContext)
             if (lacksMainOutbound(v2rayConfig)) return mainOutboundFailure(context, guid)
             unbuiltRoutingTarget(v2rayConfig)?.let { return routingTargetFailure(context, guid, it) }
             unbuiltGroupFallback(v2rayConfig)?.let { return groupFallbackFailure(context, guid, it) }
-            // PattNG: what the Aether core sends out leaves through Xray.
-            val secondaryPort = AetherCoreManager.secondarySocksPort
-            val core = (dependency as? AetherDependency.Single)?.core?.let {
-                if (lacksChainHop(it, v2rayConfig.outbounds)) return chainHopFailure(context, guid)
-                // The profile named as the exit-node is looked up once, so that the check and the outbound go by one answer.
-                val node = lookedUpOnce(CoreOutboundBuilder::toOutboundOfNode)
-                exitNodeProblem(it, v2rayConfig.outbounds, node)?.let { problem -> return exitNodeFailure(context, guid, it, problem) }
-                val routed = routeAetherThroughXray(v2rayConfig, it, secondaryPort, node) ?: return secondaryPortFailure(context, guid, secondaryPort)
-                // That outbound joins after the domains of the others were resolved; its own is resolved as theirs are.
-                resolveOutboundDomainsToHosts(v2rayConfig, v2rayConfig.getAllProxyOutbound().filter { outbound -> outbound.tag == AppConfig.TAG_EXIT_NODE })
-                // The key of the exit-node carries the content of that profile, so that a test tells it from a changed one.
-                withNodeContent(routed, node)
-            }
-            return toConfigResult(context, configContext, v2rayConfig, core)
+            return toConfigResult(context, configContext, v2rayConfig)
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "Failed to get V2ray config", e)
             return ConfigResult(
@@ -80,13 +64,11 @@ object CoreConfigManager {
     /**
      * Build a lightweight configuration for latency testing.
      *
-     * The core flow is reused, then non-essential sections are removed. A configuration that runs
-     * on an Aether core dials it where it listens, whether the session's or a test's runs there.
+     * The core flow is reused, then non-essential sections are removed.
      */
     fun getV2rayConfig4Speedtest(context: Context, guid: String): ConfigResult {
         try {
-            // PattNG: the profiles routing rules send to are left out, which a test does not measure and whose chains
-            // could lend the core under test an exit-node of theirs.
+            // PattNG: the profiles routing rules send to are left out, which a test does not measure.
             val configContext = CoreConfigContextBuilder.build(context, guid, routingTargets = false)
                 ?: return ConfigResult(
                     status = false,
@@ -98,22 +80,11 @@ object CoreConfigManager {
             }
             // Only the primary outbound is measured, beside the fallback a group that is the primary names.
             unresolvedNameFailure(context, guid, configContext.resolvedOutbounds.take(1).firstNotNullOfOrNull { it.unresolvedHop })?.let { return it }
-            val dependency = AetherDependency.of(configContext.resolvedOutbounds.take(1))
-            aetherFailure(context, guid, dependency)?.let { return it }
-            speedtestCoresRefusal(configContext.resolvedOutbounds)?.let { refusal -> aetherFailure(context, guid, refusal)?.let { return it } }
-            if (takesExitNodeName(dependency, configContext.resolvedOutbounds)) return exitNodeNameFailure(context, guid)
             val v2rayConfig = buildUnifiedConfig(configContext)
             // A test would measure the direct way out in place of the profile.
             if (lacksMainOutbound(v2rayConfig)) return mainOutboundFailure(context, guid)
             postProcessForSpeedtest(v2rayConfig)
-
-            // Not routed through an inbound of this configuration: a test's core of its own dials out through
-            // the exit of the process's Xray, see AetherCoreManager.exitConfiguration, and the session's core,
-            // which a test may measure through, through the session's inbound.
-            val core = (dependency as? AetherDependency.Single)?.core
-            if (core != null && lacksChainHop(core, v2rayConfig.outbounds)) return chainHopFailure(context, guid)
-            if (core != null) exitNodeProblem(core, v2rayConfig.outbounds)?.let { return exitNodeFailure(context, guid, core, it) }
-            return toConfigResult(context, configContext, v2rayConfig, core)
+            return toConfigResult(context, configContext, v2rayConfig)
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "Failed to get V2ray config for speedtest", e)
             return ConfigResult(
@@ -126,14 +97,9 @@ object CoreConfigManager {
 
     /**
      * Build configuration for custom profiles.
-     *
-     * A custom configuration asks for an Aether core with its command line as aetherCommand; the
-     * result names that core. With [routeAether], for the session and for an export, what the core
-     * sends out leaves through Xray, see [AetherDependency.routeThroughXray].
      */
     private fun buildV2rayCustomConfig(
         configContext: CoreConfigContext,
-        routeAether: Boolean = false,
     ): ConfigResult {
         val context = configContext.context
         val raw = MmkvManager.decodeServerRaw(configContext.guid)
@@ -145,12 +111,6 @@ object CoreConfigManager {
         val result = ConfigResult(true, configContext.guid, raw)
 
         val json = JsonUtil.parseString(raw)?.takeIf { it.isJsonObject }?.asJsonObject ?: return result
-
-        val dependency = AetherDependency.ofCustom(json)
-        aetherFailure(context, configContext.guid, dependency)?.let { return it }
-        if (dependency is AetherDependency.Single) {
-            result.aetherCore = dependency.core
-        }
 
         // Inject or remove traffic statistics configuration based on user preference
         if (statsWanted()) {
@@ -176,20 +136,8 @@ object CoreConfigManager {
             }
         }
 
-        // Last, so that the entries for the Aether core go after everything else the app adds.
-        fun serialized(): ConfigResult {
-            val core = result.aetherCore
-            if (routeAether && core != null) {
-                val secondaryPort = AetherCoreManager.secondarySocksPort
-                when (val routing = AetherDependency.routeThroughXray(json, core, secondaryPort)) {
-                    is AetherDependency.Routing.Routed -> result.aetherCore = routing.core
-                    AetherDependency.Routing.PortTaken -> return secondaryPortFailure(context, configContext.guid, secondaryPort)
-                    is AetherDependency.Routing.ExitNodeSelected ->
-                        return exitNodeSelectorFailure(context, configContext.guid, routing.selector)
-                }
-            }
-            return JsonUtil.toJsonPretty(json)?.let { result.copy(content = it) } ?: result
-        }
+        fun serialized(): ConfigResult =
+            JsonUtil.toJsonPretty(json)?.let { result.copy(content = it) } ?: result
 
         if (!needTun()) {
             return serialized()
@@ -407,11 +355,6 @@ object CoreConfigManager {
 
     /**
      * Build and insert a multi-hop chain entry.
-     *
-     * PattNG: an Aether hop dials through no hop by its outbound, which only reaches the core on the
-     * loopback address; the core dials out through the hop after it instead, whose outbound, as built
-     * here, becomes the core's exit-node by its tag alone, see [routeAetherThroughXray]. A second chain
-     * whose Aether hop dials out through the same hops leaves its own copy of that hop under its tag.
      */
     private fun handleProxyChainResolvedOutbound(
         resolvedOutbound: CoreConfigContext.ResolvedOutbound,
@@ -436,13 +379,9 @@ object CoreConfigManager {
             return
         }
 
-        val aetherHop = chain.indexOfFirst { it.first.configType == EConfigType.AETHER }
-        val exitNodeTaken = AppConfig.TAG_EXIT_NODE in existingTags
         val chainTags = chainOutbounds.mapIndexed { index, _ ->
             if (index == 0) {
                 resolvedOutbound.tag
-            } else if (aetherHop >= 0 && index == aetherHop + 1 && !exitNodeTaken) {
-                AppConfig.TAG_EXIT_NODE
             } else {
                 "${AppConfig.TAG_PROXY}-${resolvedOutbound.tag}-$index"
             }
@@ -460,7 +399,6 @@ object CoreConfigManager {
         }
         CoreOutboundBuilder.applyChainTargetStrategies(chain)
         for (i in 0 until chainOutbounds.size - 1) {
-            if (i == aetherHop) continue
             chainOutbounds[i].ensureSockopt().dialerProxy = chainOutbounds[i + 1].tag
         }
 
@@ -576,15 +514,6 @@ object CoreConfigManager {
     }
 
     /**
-     * PattNG: what a latency test of [resolvedOutbounds], its primary and the fallback of a group that is the primary,
-     * refuses for their Aether cores, as the session refuses it, though it measures the primary alone: a chain of the
-     * fallback with another Aether profile, say, whose hop tagged exit-node would pass for the tested core's. Null when
-     * it refuses nothing.
-     */
-    internal fun speedtestCoresRefusal(resolvedOutbounds: List<CoreConfigContext.ResolvedOutbound>): AetherDependency? =
-        AetherDependency.of(resolvedOutbounds).takeUnless { it == AetherDependency.None || it is AetherDependency.Single }
-
-    /**
      * The outbounds of a latency test, without mux. PattNG: and passing every name on as it is, whatever their
      * profiles set: a test has no DNS, so a name an outbound had Xray look up would be asked of the phone's own
      * resolver, outside the tunnel the test measures.
@@ -597,9 +526,7 @@ object CoreConfigManager {
     }
 
     /**
-     * Serialize a runtime configuration into a standard result object. The Aether core it runs on
-     * is written into it as aetherCommand, so that the exported configuration runs again as a custom
-     * one.
+     * Serialize a runtime configuration into a standard result object.
      * The ECH outbounds of its profiles are linked and appended as it is serialized; one that cannot be
      * used fails it with a message from [context] meant for the screen.
      */
@@ -607,9 +534,7 @@ object CoreConfigManager {
         context: Context,
         configContext: CoreConfigContext,
         v2rayConfig: V2rayConfig,
-        core: AetherCore?,
     ): ConfigResult {
-        v2rayConfig.aetherCommand = core?.command
         // PattNG: the ECH outbounds of the profiles get their tags and go after every other outbound, as written
         val content = when (val serialized = EchOutbound.serialize(v2rayConfig)) {
             is EchOutbound.Result.Done -> serialized.content
@@ -629,133 +554,6 @@ object CoreConfigManager {
             status = true,
             guid = configContext.guid,
             content = content,
-            aetherCore = core,
-        )
-    }
-
-    /**
-     * PattNG: has what the Aether [core] sends out leave through Xray: the secondary-socks inbound on
-     * [port], three above the Aether listen port, after the other inbounds, with no sniffing; the
-     * exit-node of the core, after the other outbounds, unless a hop of a chain the core dials out
-     * through is the exit-node already, see [handleProxyChainResolvedOutbound]: the outbound of the
-     * profile its exit names as its node, which [nodeOutbound] gives, or else a freedom outbound with its
-     * profile's finalMask and dialMode; and a rule ahead of every other that sends what comes in on that
-     * inbound out by that outbound. Returns the core told to dial out through the inbound, or null, with
-     * nothing added, when an inbound of the configuration listens on [port] already, or when the node
-     * gives none, which [exitNodeProblem] tells first. A core that names an upstream of its own, as a
-     * profile's hand-written command may, is left as it is.
-     */
-    internal fun routeAetherThroughXray(
-        v2rayConfig: V2rayConfig,
-        core: AetherCore,
-        port: Int,
-        nodeOutbound: (String) -> ExitNodeOutbound = CoreOutboundBuilder::toOutboundOfNode,
-    ): AetherCore? {
-        if (core.hasUpstream) return core
-        if (v2rayConfig.inbounds.any { it.port == port }) return null
-        val exitNode = if (v2rayConfig.outbounds.any { it.tag == AppConfig.TAG_EXIT_NODE }) {
-            null
-        } else {
-            CoreOutboundBuilder.toOutboundAetherExit(core.exit, nodeOutbound) ?: return null
-        }
-        v2rayConfig.inbounds.add(
-            V2rayConfig.InboundBean(
-                tag = AppConfig.TAG_SECONDARY_SOCKS,
-                port = port,
-                protocol = "mixed",
-                listen = AppConfig.LOOPBACK,
-                settings = V2rayConfig.InboundBean.InSettingsBean(udp = true),
-            )
-        )
-        if (exitNode != null) v2rayConfig.outbounds.add(exitNode)
-        v2rayConfig.routing.rules.add(
-            0,
-            V2rayConfig.RoutingBean.RulesBean(
-                inboundTag = listOf(AppConfig.TAG_SECONDARY_SOCKS),
-                outboundTag = AppConfig.TAG_EXIT_NODE,
-            )
-        )
-        return core.through(port)
-    }
-
-    /** PattNG: a configuration with an inbound of its own on the secondary-socks [port], as a failure whose message is meant for the screen. */
-    private fun secondaryPortFailure(context: Context, guid: String, port: Int): ConfigResult {
-        LogUtil.w(AppConfig.TAG, "An inbound of the configuration listens on the Aether secondary SOCKS port $port, guid=$guid")
-        return ConfigResult(
-            status = false,
-            guid = guid,
-            errorMessage = context.getString(R.string.aether_secondary_port_taken, port),
-            localizedError = true,
-        )
-    }
-
-    /**
-     * PattNG: true when a configuration on an Aether core, [dependency], has among [outbounds] a routing
-     * target or a fallback named exit-node, an outbound tag of its own. That tag is the one the core
-     * dials out by: the core would take that profile for its exit-node, or dial into itself.
-     */
-    internal fun takesExitNodeName(dependency: AetherDependency, outbounds: List<CoreConfigContext.ResolvedOutbound>): Boolean =
-        dependency is AetherDependency.Single && outbounds.any { it.tag == AppConfig.TAG_EXIT_NODE }
-
-    /** PattNG: see [takesExitNodeName], as a failure whose message is meant for the screen. */
-    private fun exitNodeNameFailure(context: Context, guid: String): ConfigResult {
-        LogUtil.w(AppConfig.TAG, "A routing target or a fallback is named ${AppConfig.TAG_EXIT_NODE}, the tag of the Aether exit-node, guid=$guid")
-        return ConfigResult(
-            status = false,
-            guid = guid,
-            errorMessage = context.getString(R.string.aether_exit_node_name_taken),
-            localizedError = true,
-        )
-    }
-
-    /**
-     * PattNG: true when [core] dials out through a hop of its proxy chain, but [outbounds] have no
-     * exit-node: the hop could not be built, and the core would reach WARP without it.
-     */
-    internal fun lacksChainHop(core: AetherCore, outbounds: List<V2rayConfig.OutboundBean>): Boolean =
-        core.exit.hops != null && outbounds.none { it.tag == AppConfig.TAG_EXIT_NODE }
-
-    /**
-     * PattNG: why [core], which dials out through a profile chosen as its exit-node, see [AetherExit.node],
-     * cannot, as [nodeOutbound] tells: no profile has its name any more, several have it, or it gives no
-     * outbound. Null when it can, and when the node does not count: [outbounds] have the exit-node already,
-     * as a chain's hop would be, or the core names an upstream of its own and dials out through no exit-node.
-     * The core would reach the internet without its exit-node otherwise.
-     */
-    internal fun exitNodeProblem(
-        core: AetherCore,
-        outbounds: List<V2rayConfig.OutboundBean>,
-        nodeOutbound: (String) -> ExitNodeOutbound = CoreOutboundBuilder::toOutboundOfNode,
-    ): ExitNodeOutbound.Problem? {
-        val name = core.exit.node ?: return null
-        if (core.hasUpstream || outbounds.any { it.tag == AppConfig.TAG_EXIT_NODE }) return null
-        return nodeOutbound(name) as? ExitNodeOutbound.Problem
-    }
-
-    /**
-     * PattNG: [core] with the content of the profile its exit-node names, as [nodeOutbound] built it, see
-     * [AetherExit.nodeContent]; as it is when it names none, or the profile gave no outbound.
-     */
-    internal fun withNodeContent(core: AetherCore, nodeOutbound: (String) -> ExitNodeOutbound): AetherCore {
-        val name = core.exit.node ?: return core
-        val content = (nodeOutbound(name) as? ExitNodeOutbound.Built)?.content ?: return core
-        return core.copy(exit = core.exit.copy(nodeContent = content))
-    }
-
-    /** PattNG: [lookup], asked once for each name however often a name is asked for, see [getV2rayConfig]. */
-    internal fun lookedUpOnce(lookup: (String) -> ExitNodeOutbound): (String) -> ExitNodeOutbound {
-        val found = HashMap<String, ExitNodeOutbound>()
-        return { name -> found.getOrPut(name) { lookup(name) } }
-    }
-
-    /** PattNG: see [exitNodeProblem], as a failure whose message, which names the exit-node of [core], is meant for the screen. */
-    private fun exitNodeFailure(context: Context, guid: String, core: AetherCore, problem: ExitNodeOutbound.Problem): ConfigResult {
-        LogUtil.w(AppConfig.TAG, "The exit-node profile the Aether core dials out through gives no exit-node ($problem), guid=$guid")
-        return ConfigResult(
-            status = false,
-            guid = guid,
-            errorMessage = context.getString(problem.message, core.exit.node.orEmpty()),
-            localizedError = true,
         )
     }
 
@@ -773,17 +571,6 @@ object CoreConfigManager {
             status = false,
             guid = guid,
             errorMessage = context.getString(name.reason.message, name.name),
-            localizedError = true,
-        )
-    }
-
-    /** PattNG: see [lacksChainHop], as a failure whose message is meant for the screen. */
-    private fun chainHopFailure(context: Context, guid: String): ConfigResult {
-        LogUtil.w(AppConfig.TAG, "The chain hop the Aether core dials out through could not be built, guid=$guid")
-        return ConfigResult(
-            status = false,
-            guid = guid,
-            errorMessage = context.getString(R.string.aether_chain_hop_missing),
             localizedError = true,
         )
     }
@@ -860,40 +647,9 @@ object CoreConfigManager {
     private fun lacksOutbound(v2rayConfig: V2rayConfig, tag: String): Boolean =
         tag.isNotBlank() && tag !in AppConfig.BUILTIN_OUTBOUND_TAGS && v2rayConfig.outbounds.none { it.tag == tag }
 
-    /**
-     * PattNG: a custom configuration with a balancer or an observatory that would pick the exit-node by
-     * [selector], see [AetherDependency.routeThroughXray], as a failure whose message is meant for the screen.
-     */
-    private fun exitNodeSelectorFailure(context: Context, guid: String, selector: String): ConfigResult {
-        LogUtil.w(AppConfig.TAG, "A balancer or an observatory of the custom configuration would pick the Aether exit-node, guid=$guid")
-        return ConfigResult(
-            status = false,
-            guid = guid,
-            errorMessage = context.getString(R.string.aether_custom_exit_node_selected, selector),
-            localizedError = true,
-        )
-    }
-
     /** PattNG: a configuration whose ECH outbound cannot be used, as a failure whose message is meant for the screen. */
     private fun echOutboundFailure(guid: String, result: EchOutbound.Result, message: String): ConfigResult {
         LogUtil.w(AppConfig.TAG, "ECH outbound cannot be used: $result, guid=$guid")
-        return ConfigResult(status = false, guid = guid, errorMessage = message, localizedError = true)
-    }
-
-    /**
-     * A configuration the one Aether core cannot serve, as a failure whose message is a resource
-     * string meant for the screen; null when the configuration is fine.
-     */
-    private fun aetherFailure(context: Context, guid: String, dependency: AetherDependency): ConfigResult? {
-        val message = when (dependency) {
-            AetherDependency.None, is AetherDependency.Single -> return null
-            AetherDependency.Conflicting -> context.getString(R.string.aether_config_single_profile)
-            AetherDependency.TwoExits -> context.getString(R.string.aether_config_two_exits)
-            is AetherDependency.TwoAetherHops -> context.getString(R.string.aether_chain_one_profile)
-            is AetherDependency.UnusableCommand -> context.getString(R.string.aether_custom_invalid_command, dependency.written)
-            is AetherDependency.NoOutbound -> context.getString(R.string.aether_custom_no_outbound, AppConfig.LOOPBACK, dependency.port)
-        }
-        LogUtil.w(AppConfig.TAG, "Aether cannot serve this configuration: $dependency, guid=$guid")
         return ConfigResult(status = false, guid = guid, errorMessage = message, localizedError = true)
     }
 

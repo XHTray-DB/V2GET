@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.net.Network
 import android.net.ProxyInfo
 import android.net.VpnService
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.StrictMode
 import com.v2ray.ang.AppConfig
@@ -182,7 +183,7 @@ class CoreVpnService : VpnService(), ServiceControl {
      * @return True if the VPN service was configured successfully, false otherwise.
      */
     private fun configureVpnService(): Boolean {
-        // PattNG: the builder's set-up from the settings sits in the try too, so that a setting the builder refuses, or
+        // the builder's set-up from the settings sits in the try too, so that a setting the builder refuses, or
         // one that cannot be read, ends the start like a failed establish rather than escaping onStartCommand and
         // ending the process.
         try {
@@ -283,6 +284,8 @@ class CoreVpnService : VpnService(), ServiceControl {
      * @param builder The VPN Builder to configure
      */
     private fun configurePlatformFeatures(builder: Builder) {
+        // Both exist from Android 10; older versions run without them.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
         builder.setMetered(false)
         if (SettingsManager.isAppendingHttpProxy()) {
             builder.setHttpProxy(ProxyInfo.buildDirectProxy(LOOPBACK, SettingsManager.getHttpPort()))
@@ -408,7 +411,7 @@ class CoreVpnService : VpnService(), ServiceControl {
 }
 
 /**
- * PattNG: establishes the VPN interface through [establish], and when that fails while the interface takes IPv6,
+ * establishes the VPN interface through [establish], and when that fails while the interface takes IPv6,
  * once more through [establishWithoutIpv6]: a kernel with IPv6 turned off refuses the IPv6 address, and the VPN
  * then runs on IPv4 alone, its DNS servers included ([addVpnDnsServers]), which blocks IPv6 for the apps it covers.
  * A failure without IPv6 stays a failure. Needed for as long as the interface takes IPv6 by default.
@@ -431,7 +434,7 @@ internal fun <T> establishFallingBackToIpv4(
 }
 
 /**
- * PattNG: adds the VPN interface's DNS servers, the addresses among [servers], through [add], which is
+ * adds the VPN interface's DNS servers, the addresses among [servers], through [add], which is
  * VpnService.Builder.addDnsServer: it refuses a loopback or wildcard (0.0.0.0, ::) address, or one it cannot read,
  * with an IllegalArgumentException, and such a server is skipped ([onRefused]) rather than ending the start. On an
  * interface without [ipv6], whether the user turned it off or the kernel refused it, IPv6 ones are left out: a DNS

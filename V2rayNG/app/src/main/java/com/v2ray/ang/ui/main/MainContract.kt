@@ -31,7 +31,7 @@ data class MainUiState(
     val doubleColumnDisplay: Boolean = false,
     val shareQRCodeBitmap: android.graphics.Bitmap? = null,
     /**
-     * PattNG: a move of a profile the storage refused, still to be told, by a number of its own, so that a refusal set
+     * a move of a profile the storage refused, still to be told, by a number of its own, so that a refusal set
      * again right after the last one was told is told too; null when none, see [MainAction.MoveRefusalShown].
      */
     val moveRefusal: Int? = null
@@ -70,7 +70,7 @@ sealed interface MainAction {
     data class SelectServer(val guid: String) : MainAction
     data class RemoveServer(val guid: String) : MainAction
 
-    /** PattNG: a drag moved the profile [fromGuid] names to where the one [toGuid] names stands in [groupId]. */
+    /** a drag moved the profile [fromGuid] names to where the one [toGuid] names stands in [groupId]. */
     data class MoveServer(val groupId: String, val fromGuid: String, val toGuid: String) : MainAction
 
     data class EditServer(val guid: String, val profile: com.v2ray.ang.dto.entities.ProfileItem) : MainAction
@@ -85,6 +85,6 @@ sealed interface MainAction {
 
     data object LocateHandled : MainAction
 
-    /** PattNG: the refusal of a move numbered [refusal], see [MainUiState.moveRefusal], was told. */
+    /** the refusal of a move numbered [refusal], see [MainUiState.moveRefusal], was told. */
     data class MoveRefusalShown(val refusal: Int) : MainAction
 }

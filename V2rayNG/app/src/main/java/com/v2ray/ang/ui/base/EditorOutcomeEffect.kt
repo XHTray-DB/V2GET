@@ -11,7 +11,7 @@ import com.v2ray.ang.extension.toast
 import com.v2ray.ang.extension.toastSuccess
 
 /**
- * PattNG: acts once on each outcome of [viewModel], in whichever activity shows the editor when it comes: tells a
+ * acts once on each outcome of [viewModel], in whichever activity shows the editor when it comes: tells a
  * refusal; tells a save, then hands the key it stored as to [onSaved]; hands a delete to [onDeleted]. The outcome is
  * cleared first, so that the screen may close on it, see [EditorViewModel.leaveScreen]. Back waits while a save or a
  * delete runs, or the outcome it closes on is still to be acted on, as the activity's finish() does: held only meanwhile,

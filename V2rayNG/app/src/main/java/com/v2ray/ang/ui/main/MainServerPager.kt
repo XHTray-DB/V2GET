@@ -184,7 +184,7 @@ private fun ServerListPage(
         }
         val reorderableGridState = if (canReorder) {
             rememberReorderableLazyGridState(gridState) { from, to ->
-                // PattNG: by the keys of the rows, their guids, not by their positions.
+                // by the keys of the rows, their guids, not by their positions.
                 onMoveServer(from.key as? String ?: return@rememberReorderableLazyGridState, to.key as? String ?: return@rememberReorderableLazyGridState)
             }
         } else null
@@ -229,7 +229,7 @@ private fun ServerListPage(
         }
         val reorderableState = if (canReorder) {
             rememberReorderableLazyListState(listState) { from, to ->
-                // PattNG: by the keys of the rows, their guids, not by their positions.
+                // by the keys of the rows, their guids, not by their positions.
                 onMoveServer(from.key as? String ?: return@rememberReorderableLazyListState, to.key as? String ?: return@rememberReorderableLazyListState)
             }
         } else null

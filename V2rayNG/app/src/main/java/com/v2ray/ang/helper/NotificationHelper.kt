@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
+import android.os.Build
 import androidx.annotation.StringRes
 import androidx.core.app.NotificationCompat
 import com.v2ray.ang.R
@@ -145,6 +146,8 @@ object NotificationHelper {
         importance: Int,
         configureNewChannel: NotificationChannel.() -> Unit = {},
     ) {
+        // Notification channels exist from Android 8; before it the notification itself carries these settings.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val notificationManager =
             context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val localizedName = AppLocaleManager.localizedContext(context).getString(channelNameRes)

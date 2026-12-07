@@ -109,7 +109,7 @@ object MessageHelper {
      *
      * @param ctx The context.
      * @param message The subscription service message containing key and subId.
-     * @return PattNG: whether the system took the message, which a start in the background it refuses is not; no
+     * @return whether the system took the message, which a start in the background it refuses is not; no
      * acknowledgement of the service.
      */
     fun sendMsg2SubscriptionService(ctx: Context, message: SubscriptionUpdateMessage): Boolean {

@@ -48,7 +48,7 @@ object SettingsManager {
      * @param context The application context.
      */
     private fun initRoutingRulesets(context: Context) {
-        // PattNG: one change of the stored rules at a time, see changeRoutingRulesets.
+        // one change of the stored rules at a time, see changeRoutingRulesets.
         changeRoutingRulesets {
             val exist = MmkvManager.decodeRoutingRulesets()
             if (exist.isNullOrEmpty()) {
@@ -109,7 +109,7 @@ object SettingsManager {
     /**
      * Common method to reset routing rulesets.
      * @param rulesetList The list of rulesets.
-     * @return PattNG: whether the storage took them; a refusal is logged.
+     * @return whether the storage took them; a refusal is logged.
      */
     private fun resetRoutingRulesetsCommon(rulesetList: MutableList<RulesetItem>): Boolean {
         val stored = changeRoutingRulesets {
@@ -119,18 +119,18 @@ object SettingsManager {
         return stored
     }
 
-    /** PattNG: what every read, change and write of the stored routing rulesets holds, see [changeRoutingRulesets]. */
+    /** what every read, change and write of the stored routing rulesets holds, see [changeRoutingRulesets]. */
     private val routingRulesetsLock = Any()
 
     /**
-     * PattNG: runs [change], a read of the stored routing rulesets, its change and its write, while no other runs, so
+     * runs [change], a read of the stored routing rulesets, its change and its write, while no other runs, so
      * that none writes back a list another changed meanwhile: an import, the routing list, the editor of a rule.
      */
     internal fun <T> changeRoutingRulesets(change: () -> T): T = synchronized(routingRulesetsLock) { change() }
 
     /**
      * The rulesets an import of [imported] leaves: the locked ones of [stored] first, kept as they are, then [imported].
-     * PattNG: but for the copy of a locked one, which an export of it brings back with its id: the routing list tells its
+     * but for the copy of a locked one, which an export of it brings back with its id: the routing list tells its
      * rules apart by their ids, and two with one id would make it fail to show. Each gets an id of its own besides, see
      * [rulesetsWithOwnIds], a locked one without an id as well.
      */
@@ -146,7 +146,7 @@ object SettingsManager {
     }
 
     /**
-     * PattNG: [rulesets] with an id of their own each, which the routing list tells them apart by: one that repeats whole
+     * [rulesets] with an id of their own each, which the routing list tells them apart by: one that repeats whole
      * a ruleset before it, the id it came with included, goes, as the copies of a locked one an import stored before it
      * was left out; one with the id of a ruleset before it and other content gets a new id from [newId], as does one
      * without an id. Null when each has its own already.
@@ -179,7 +179,7 @@ object SettingsManager {
         return result.takeIf { changed }
     }
 
-    /** PattNG: a new id for a routing ruleset, as the routing editor gives one. */
+    /** a new id for a routing ruleset, as the routing editor gives one. */
     private fun newRulesetId(): String = UUID.randomUUID().toString()
 
     /**
@@ -277,7 +277,7 @@ object SettingsManager {
     }
 
     /**
-     * PattNG: what [remarks] finds among the profiles [takes] accepts, see [ByName]. Unlike [getServerViaRemarks],
+     * what [remarks] finds among the profiles [takes] accepts, see [ByName]. Unlike [getServerViaRemarks],
      * which takes the first profile of any kind, it tells a name no profile has from one several have, as the hops
      * of a proxy chain are named.
      */
@@ -299,7 +299,7 @@ object SettingsManager {
     }
 
     /**
-     * PattNG: removes the subscription [subid] names with its profiles, its updates stopped first, and, when none is
+     * removes the subscription [subid] names with its profiles, its updates stopped first, and, when none is
      * left, creates the default subscription, which keeps the profiles of no subscription. Tells whether the storage took
      * it, see [MmkvManager.tryRemoveSubscription]: refused, the subscription stays as it was, its updates scheduled again.
      * A default subscription the storage refused is logged.
@@ -480,7 +480,7 @@ object SettingsManager {
     }
 
     /**
-     * PattNG: the VPN MTU [stored] holds, spaces and line breaks around it aside, as the settings dialog takes several
+     * the VPN MTU [stored] holds, spaces and line breaks around it aside, as the settings dialog takes several
      * lines and Enter after the number stores a line break with it; or AppConfig.VPN_MTU when it is not a whole
      * number above 0, see [getVpnMtu]: VpnService.Builder.setMtu refuses 0 and less with an exception, and the VPN
      * would not start.
@@ -740,7 +740,7 @@ object SettingsManager {
             val defaultSub = SubscriptionItem(
                 remarks = "Default",
             )
-            // PattNG: stored and listed first in one hold of the profile index lock, checked; a refusal is logged there.
+            // stored and listed first in one hold of the profile index lock, checked; a refusal is logged there.
             MmkvManager.tryEncodeSubscription(DEFAULT_SUBSCRIPTION_ID, defaultSub, listFirst = true)
         }
     }

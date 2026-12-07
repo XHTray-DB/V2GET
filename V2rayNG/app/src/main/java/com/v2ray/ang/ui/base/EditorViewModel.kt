@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-/** PattNG: what the save or the delete of an editor screen ends with, for the screen to act on once, see [EditorViewModel.outcome]. */
+/** what the save or the delete of an editor screen ends with, for the screen to act on once, see [EditorViewModel.outcome]. */
 sealed interface EditorOutcome {
     /** Written, as [key]: the guid of the profile, the key of the subscription, or the id of the routing rule. */
     data class Saved(val key: String) : EditorOutcome
@@ -22,12 +22,12 @@ sealed interface EditorOutcome {
     data object Deleted : EditorOutcome
 }
 
-/** PattNG: whether the screen closes on this outcome, telling the screen it returns to what was written. */
+/** whether the screen closes on this outcome, telling the screen it returns to what was written. */
 val EditorOutcome?.closesScreen: Boolean
     get() = this is EditorOutcome.Saved || this == EditorOutcome.Deleted
 
 /**
- * PattNG: the save and the delete of an editor screen that reads and writes off the main thread. They run here rather
+ * the save and the delete of an editor screen that reads and writes off the main thread. They run here rather
  * than in the activity's lifecycle scope, which ends when the activity is recreated, as on a rotation: a save cut off
  * there was lost, or written with nothing told, and the screen, still open on what it was opened with, stored a second
  * copy at the next tap. Here one runs at a time, a delete waits for a save that runs and says what the screen closes
@@ -109,7 +109,7 @@ abstract class EditorViewModel(application: Application) : BaseViewModel(applica
     }
 
     /**
-     * PattNG: what [load] reads as the screen opens, off the main thread, for the screen to show its form on; null until
+     * what [load] reads as the screen opens, off the main thread, for the screen to show its form on; null until
      * then, while the screen shows that it waits, see [EditorLoading]. Read once, and kept while the activity is
      * recreated.
      */

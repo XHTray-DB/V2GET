@@ -11,13 +11,13 @@ import com.v2ray.ang.ui.server.proxyChainProblem
 import kotlinx.coroutines.flow.StateFlow
 
 /**
- * PattNG: what the subscription editor opens on: the [subscription] as stored, a new one otherwise, the [profileNames]
+ * what the subscription editor opens on: the [subscription] as stored, a new one otherwise, the [profileNames]
  * it offers for the previous and the next profile, and whether a delete is confirmed first, [confirmRemove].
  */
 data class SubEditOpening(val subscription: SubscriptionItem, val profileNames: List<String>, val confirmRemove: Boolean)
 
 /**
- * PattNG: the save and the delete of the subscription editor, see [EditorViewModel]. The subscription is stored as
+ * the save and the delete of the subscription editor, see [EditorViewModel]. The subscription is stored as
  * [subId]: the one the screen was opened on, or none for a new one until its first save stores it, which a later save
  * writes over.
  */

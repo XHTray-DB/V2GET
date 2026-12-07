@@ -72,7 +72,7 @@ object CoreOutboundBuilder {
     }
 
     /**
-     * PattNG: the targetStrategy of [profile] when it stores none: AsIs, Xray's own, so that every profile passes
+     * the targetStrategy of [profile] when it stores none: AsIs, Xray's own, so that every profile passes
      * names on as they are, a WireGuard one's tunnel looking names up with the profile's own DNS and keeping the
      * answers, and one of any other type having its server look them up. Where an outbound carries something else
      * than your traffic, see [applyChainTargetStrategies].
@@ -81,7 +81,7 @@ object CoreOutboundBuilder {
     fun defaultTargetStrategy(profile: ProfileItem): String = AppConfig.TARGET_STRATEGY_AS_IS
 
     /**
-     * PattNG: the targetStrategy of the outbounds of a proxy chain, [hops] its profiles beside their outbounds, tagged,
+     * the targetStrategy of the outbounds of a proxy chain, [hops] its profiles beside their outbounds, tagged,
      * the first carrying your traffic. A hop after the first carries the connection of the hop before it to that
      * hop's server, whose name a lookup by Xray would ask of the DNS that reaches out through this same chain: it
      * passes names on as they are unless its profile sets a targetStrategy.
@@ -93,7 +93,7 @@ object CoreOutboundBuilder {
     }
 
     /**
-     * PattNG: a mux concurrency setting, [text], as Xray takes it: the whole number written, or [default] when the field,
+     * a mux concurrency setting, [text], as Xray takes it: the whole number written, or [default] when the field,
      * which takes any text, holds none. A blank field left the outbound unbuilt, and the profile's traffic went out
      * directly while the app showed it connected.
      */
@@ -291,7 +291,7 @@ object CoreOutboundBuilder {
     }
 
     /**
-     * PattNG: the remote DNS servers of a WireGuard outbound, and the entries of [remoteDNS] left out. The core parses
+     * the remote DNS servers of a WireGuard outbound, and the entries of [remoteDNS] left out. The core parses
      * each server with Go's netip.ParseAddr and stops the whole process on anything it refuses, as a host name, an
      * address with a port, or "local", which it takes no more; so only what it takes goes, see [isNetipAddress], an
      * IPv6 address without its brackets, the IPv4 ones alone when IPv6 is off, each its own entry; and when none is
@@ -312,7 +312,7 @@ object CoreOutboundBuilder {
     }
 
     /**
-     * PattNG: whether Go's netip.ParseAddr takes [text], as the core reads a WireGuard remoteDNS server, see
+     * whether Go's netip.ParseAddr takes [text], as the core reads a WireGuard remoteDNS server, see
      * [wireguardRemoteDns]: IPv4 in four decimal fields without leading zeros, or IPv6 with one :: at most, standing for
      * one field or more, and a dotted IPv4 tail and a zone allowed; no brackets. Follows net/netip's ParseAddr,
      * parseIPv4Fields and parseIPv6 step by step.
@@ -691,7 +691,7 @@ object CoreOutboundBuilder {
         return sni
     }
 
-    /** PattNG: the protocols [alpn] names, comma-separated, as the TLS settings of an outbound offer them; empty for none. */
+    /** the protocols [alpn] names, comma-separated, as the TLS settings of an outbound offer them; empty for none. */
     internal fun alpnProtocols(alpn: String?): List<String> =
         alpn?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
 
@@ -736,7 +736,7 @@ object CoreOutboundBuilder {
         if (streamSettings.security == AppConfig.TLS) {
             streamSettings.tlsSettings = tlsSetting
             streamSettings.realitySettings = null
-            // PattNG: the ECH config query goes through the profile's ECH outbound, which
+            // the ECH config query goes through the profile's ECH outbound, which
             // EchOutbound.serialize checks, points echSockopt at and appends after every other outbound
             tlsSetting.echOutbound = profileItem.echOutbound.nullIfBlank()
         } else if (streamSettings.security == AppConfig.REALITY) {

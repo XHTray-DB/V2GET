@@ -30,7 +30,7 @@ class UtilsTest {
 
     @Test
     fun ipv6IsOnByDefault() {
-        // PattNG: "Enable IPv6" reads as this while no value is stored.
+        // "Enable IPv6" reads as this while no value is stored.
         assertTrue(AppConfig.DEFAULT_IPV6_ENABLED)
     }
 

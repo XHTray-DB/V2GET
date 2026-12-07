@@ -54,23 +54,23 @@ import com.v2ray.ang.ui.compose.verticalScrollbar
 
 private val ROUTING_NETWORK_OPTIONS = listOf("tcp", "udp", "tcp,udp")
 
-/** PattNG: where the editor keeps the id of its rule, to find the rule again should its process be gone before it is back. */
+/** where the editor keeps the id of its rule, to find the rule again should its process be gone before it is back. */
 private const val KEY_RULE_ID = "routing_edit_rule_id"
 
-/** PattNG: the id of the rule the routing list opened the editor on, by which the editor finds it. */
+/** the id of the rule the routing list opened the editor on, by which the editor finds it. */
 internal const val EXTRA_RULE_ID = "rule_id"
 
 class RoutingEditActivity : BaseComponentActivity() {
     private val position by lazy { intent.getIntExtra("position", -1) }
 
     /**
-     * PattNG: the id of the rule the editor is on, as its saved state kept it, see [onSaveInstanceState], or as the list
+     * the id of the rule the editor is on, as its saved state kept it, see [onSaveInstanceState], or as the list
      * that opened it named it.
      */
     private var reopenedRuleId: String? = null
 
     /**
-     * PattNG: the save and the delete, which outlive this activity when it is recreated, see [RoutingEditViewModel], and
+     * the save and the delete, which outlive this activity when it is recreated, see [RoutingEditViewModel], and
      * the rule the editor opened on, read once, off the main thread, see [openedRule].
      */
     private val viewModel: RoutingEditViewModel by viewModels {
@@ -94,7 +94,7 @@ class RoutingEditActivity : BaseComponentActivity() {
             onSaved = { finish() },
             onDeleted = { finish() }
         )
-        // PattNG: the rule, the names of the profiles and whether a rule can match the app a connection comes from are
+        // the rule, the names of the profiles and whether a rule can match the app a connection comes from are
         // read off the main thread; until they are, the screen waits.
         val rule = opened
         if (rule == null) {
@@ -113,12 +113,12 @@ class RoutingEditActivity : BaseComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        // PattNG: while the rule is read, the id it is read by.
+        // while the rule is read, the id it is read by.
         (viewModel.ruleId ?: reopenedRuleId)?.takeIf { it.isNotEmpty() }?.let { outState.putString(KEY_RULE_ID, it) }
     }
 
     /**
-     * PattNG: the screen closes only once the save or the delete that runs has written, telling the screen it returns
+     * the screen closes only once the save or the delete that runs has written, telling the screen it returns
      * to what it did, see [com.v2ray.ang.ui.base.EditorViewModel.leaveScreen].
      */
     override fun finish() {
@@ -203,7 +203,7 @@ fun RoutingEditScreen(
                 title = stringResource(R.string.routing_settings_rule_title),
                 onBackClick = onBackClick,
                 actions = {
-                    // PattNG: a rule the editor found, by its id, or at its position before rules had ids; one gone by
+                    // a rule the editor found, by its id, or at its position before rules had ids; one gone by
                     // then opens as a new one, with none to delete.
                     if (initial != null) {
                         IconButton(onClick = { showDeleteConfirm = true }) {

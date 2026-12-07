@@ -11,10 +11,10 @@ android {
 
     defaultConfig {
         applicationId = "com.v2get.v2"
-        minSdk = 29
+        minSdk = 23
         targetSdk = 37
         versionCode = 753
-        versionName = (project.findProperty("pattngVersion") as? String)?.takeIf { it.isNotBlank() } ?: "2.3.13"
+        versionName = (project.findProperty("appVersion") as? String)?.takeIf { it.isNotBlank() } ?: "2.3.13"
 
         // V2GET: the base URL of the subscription panel the login screen talks to; set the V2GET_API_URL
         // repository variable (or -Pv2getApiUrl) before building a release.
@@ -98,7 +98,7 @@ android {
                 .map { it as com.android.build.gradle.internal.api.ApkVariantOutputImpl }
                 .forEach { output ->
                     val abi = output.getFilter("ABI") ?: "universal"
-                    // PattNG: GitHub lists a release's files by name, and a version starts with a digit, which sorts
+                    // GitHub lists a release's files by name, and a version starts with a digit, which sorts
                     // before "fdroid": the F-Droid files come after the others. The app's update check finds its file
                     // by "fdroid" and the ABI anywhere in the name, see UpdateCheckerManager.getDownloadUrl.
                     output.outputFileName = "V2GET_fdroid_${variant.versionName}_${abi}.apk"

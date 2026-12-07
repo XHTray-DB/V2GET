@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.google.gson.JsonElement
@@ -113,7 +114,9 @@ object V2GetNotices {
     fun notifyOnce(context: Context, session: V2GetSession, alert: V2GetAlert) {
         val manager = NotificationManagerCompat.from(context)
         if (!manager.areNotificationsEnabled() || !firstTimeFor(alert, session)) return
-        val channel = NotificationChannel(CHANNEL_ID, context.getString(R.string.v2get_alert_channel), NotificationManager.IMPORTANCE_DEFAULT)
+        val channel = NotificationChannelCompat.Builder(CHANNEL_ID, NotificationManagerCompat.IMPORTANCE_DEFAULT)
+            .setName(context.getString(R.string.v2get_alert_channel))
+            .build()
         manager.createNotificationChannel(channel)
         val open = PendingIntent.getActivity(
             context,

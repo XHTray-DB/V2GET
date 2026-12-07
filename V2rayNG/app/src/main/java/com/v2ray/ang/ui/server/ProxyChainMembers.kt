@@ -19,7 +19,7 @@ internal fun withoutProxyChainMember(
         memberKeys.toMutableList().also { it.removeAt(index) }
 }
 
-/** PattNG: why a proxy chain cannot be saved with its members, see [proxyChainProblem]. */
+/** why a proxy chain cannot be saved with its members, see [proxyChainProblem]. */
 internal sealed interface ProxyChainProblem {
     /**
      * The member [name] cannot be a hop, for the [message] that tells why, whose argument is the name: no profile that
@@ -30,7 +30,7 @@ internal sealed interface ProxyChainProblem {
 }
 
 /**
- * PattNG: why a chain of [members], the names of its profiles in its order, cannot be saved, as the chain finds its
+ * why a chain of [members], the names of its profiles in its order, cannot be saved, as the chain finds its
  * hops when it runs, see [CoreConfigContextBuilder.proxyChainHops]: the first of the names that finds no profile that
  * can be a hop, several, one without a server address, or only a group, a chain or a custom configuration, Null when it can. [find] looks a name up among the profiles a filter takes, see [ByName];
  * inline, so that an editor looks up through its own source, which suspends. The previous and the next profile of a

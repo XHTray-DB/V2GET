@@ -13,7 +13,7 @@ data class CoreConfigContext(
     val resolvedOutbounds: List<ResolvedOutbound> = emptyList(),
     val routingDomainRules: List<RoutingDomainRule> = emptyList(),
     /**
-     * PattNG: a profile a routing rule sends to, or a policy group falls back to, by a name no profile has, or several
+     * a profile a routing rule sends to, or a policy group falls back to, by a name no profile has, or several
      * have, or, as a fallback, only a group or a custom configuration has; the session is refused for it.
      */
     val unresolvedTarget: UnresolvedName? = null,
@@ -24,13 +24,13 @@ data class CoreConfigContext(
         val resolvedProfiles: List<ProfileItem>,
         val resolvedType: CoreResolvedType,
         /**
-         * PattNG: a hop the proxy chain, or the subscription around the profile, names that no profile has, several
+         * a hop the proxy chain, or the subscription around the profile, names that no profile has, several
          * have, or only a group, a chain or a custom configuration has; the configuration is refused for it.
          */
         val unresolvedHop: UnresolvedName? = null,
     )
 
-    /** PattNG: a [name] by which a profile is named that cannot be used, for [reason], see [ByName]. */
+    /** a [name] by which a profile is named that cannot be used, for [reason], see [ByName]. */
     data class UnresolvedName(val name: String, val reason: Reason) {
         /** Why the name cannot be used, with the [message] that tells it, whose argument is the name. */
         enum class Reason(@StringRes val message: Int) {

@@ -67,13 +67,13 @@ abstract class BaseServerActivity : BaseComponentActivity() {
     protected val subscriptionId by lazy { intent.getStringExtra("subscriptionId") }
 
     /**
-     * The profile the screen opened on. PattNG: read off the main thread by the view model, see
+     * The profile the screen opened on. read off the main thread by the view model, see
      * [ServerEditorViewModel.opened]; the screen shows its form, which reads this, only once it is.
      */
     protected val initialConfig: ProfileItem
         get() = checkNotNull(editor.opened.value) { "the profile is read before the screen shows its form" }
 
-    /** PattNG: the save and the delete, which outlive this activity when it is recreated, see [ServerEditorViewModel]. */
+    /** the save and the delete, which outlive this activity when it is recreated, see [ServerEditorViewModel]. */
     private val editor: ServerEditorViewModel by viewModels {
         viewModelFactory {
             initializer {
@@ -84,19 +84,19 @@ abstract class BaseServerActivity : BaseComponentActivity() {
         }
     }
 
-    /** PattNG: the form once the profile it opens on is read, see [initialConfig]; until then, that the screen waits. */
+    /** the form once the profile it opens on is read, see [initialConfig]; until then, that the screen waits. */
     @Composable
     final override fun ScreenContent() {
         val opened by editor.opened.collectAsStateWithLifecycle()
         if (opened == null) EditorLoading(serverConfigType.toString()) { finish() } else EditorContent()
     }
 
-    /** PattNG: the screen's form, shown once the profile it opened on is read, see [initialConfig]. */
+    /** the screen's form, shown once the profile it opened on is read, see [initialConfig]. */
     @Composable
     protected abstract fun EditorContent()
 
     /**
-     * PattNG: the screen closes only once the save or the delete that runs has written, telling the screen it returns
+     * the screen closes only once the save or the delete that runs has written, telling the screen it returns
      * to what it did, see [com.v2ray.ang.ui.base.EditorViewModel.leaveScreen].
      */
     override fun finish() {
@@ -477,7 +477,7 @@ abstract class BaseServerActivity : BaseComponentActivity() {
             toast(R.string.server_lab_final_mask)
             return false
         }
-        // PattNG: the ECH outbound is an outbound JSON object with a tag of its own, used with echConfigList
+        // the ECH outbound is an outbound JSON object with a tag of its own, used with echConfigList
         val echOutboundError = when (EchOutbound.validate(config)) {
             null -> null
             EchOutbound.Error.INVALID_JSON -> R.string.server_lab_ech_outbound
@@ -488,7 +488,7 @@ abstract class BaseServerActivity : BaseComponentActivity() {
             toast(echOutboundError)
             return false
         }
-        // PattNG: TLS settings the Xray-core fork would not apply, or with which it would not connect
+        // TLS settings the Xray-core fork would not apply, or with which it would not connect
         val tlsError = when (TlsSettingsCheck.validate(config)) {
             null -> null
             TlsSettingsCheck.Error.CIPHER_SUITES_NEED_UNSAFE -> R.string.toast_cipher_suites_need_unsafe
@@ -502,7 +502,7 @@ abstract class BaseServerActivity : BaseComponentActivity() {
     }
 
     /**
-     * Saves the profile the screen holds once it passes the checks. PattNG: it is stored off the main thread, into the
+     * Saves the profile the screen holds once it passes the checks. it is stored off the main thread, into the
      * subscription the screen was opened in when it has none, see [ServerEditorViewModel]; the screen closes once it
      * is, see [ServerEditorScaffold].
      */
@@ -524,7 +524,7 @@ abstract class BaseServerActivity : BaseComponentActivity() {
     ) {
         var showDeleteDialog by rememberSaveable { mutableStateOf(false) }
         val scrollState = rememberScrollState()
-        // PattNG: read off the main thread, see ProfileEditorViewModel.isRunning; no delete is offered until it is known.
+        // read off the main thread, see ProfileEditorViewModel.isRunning; no delete is offered until it is known.
         val running by editor.isRunning.collectAsStateWithLifecycle()
         EditorOutcomeEffect(
             viewModel = editor,

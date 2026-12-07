@@ -1,7 +1,7 @@
 package com.v2ray.ang.service
 
 /**
- * PattNG: whether a handover of a [NetworkMonitor] may still begin, from its register() to its unregister().
+ * whether a handover of a [NetworkMonitor] may still begin, from its register() to its unregister().
  *
  * A handover claims its start under the gate's lock ([whileOpen]), and [close] takes the same lock, so none begins once
  * close() has returned. The work a claim lets through runs outside the lock, for as long as it takes: a stop on the main

@@ -40,17 +40,17 @@ class NetworkMonitor(
         const val HANDOVER_DEBOUNCE_MS = 1000L
     }
 
-    // PattNG: the network callbacks run on a thread of ConnectivityManager, register and unregister on the main
+    // the network callbacks run on a thread of ConnectivityManager, register and unregister on the main
     // thread, so the state below is read and written under this lock.
     private val lock = Any()
     private var upstream: Network? = null
     private var handoverJob: Job? = null
     private var registered = false
 
-    /** PattNG: lets a handover be claimed from register() until unregister(), see [claimHandover]. */
+    /** lets a handover be claimed from register() until unregister(), see [claimHandover]. */
     private val gate = HandoverGate()
 
-    /** PattNG: owns the handover work, which [unregister] cancels. */
+    /** owns the handover work, which [unregister] cancels. */
     private val handoverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /**
@@ -111,7 +111,7 @@ class NetworkMonitor(
      */
     fun unregister() {
         synchronized(lock) {
-            // PattNG: closed under the lock it was opened under; a claim never takes this lock, so the wait is short.
+            // closed under the lock it was opened under; a claim never takes this lock, so the wait is short.
             gate.close()
             handoverJob?.cancel()
             handoverJob = null
@@ -130,13 +130,13 @@ class NetworkMonitor(
     private fun scheduleHandover(network: Network) {
         LogUtil.i(AppConfig.TAG, "NetworkMonitor: Upstream is now $network")
         synchronized(lock) {
-            // PattNG: a network callback that arrives after unregister() schedules nothing.
+            // a network callback that arrives after unregister() schedules nothing.
             if (!registered) return
             handoverJob?.cancel()
             handoverJob = handoverScope.launch {
                 try {
                     delay(HANDOVER_DEBOUNCE_MS)
-                    // PattNG: cancelling ends the wait above, not a handover that has just come out of it. The handover
+                    // cancelling ends the wait above, not a handover that has just come out of it. The handover
                     // goes on only once claimed under the gate, which unregister() closes first: an unregistered monitor
                     // claims nothing and calls nothing.
                     gate.runClaimed({ claimHandover(this@NetworkMonitor) }) { onHandover(this@NetworkMonitor) }

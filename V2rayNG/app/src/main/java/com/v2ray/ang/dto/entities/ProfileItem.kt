@@ -91,7 +91,7 @@ data class ProfileItem(
             ProfileItem(configType = configType)
 
         /**
-         * PattNG: the names of the members of a proxy chain, as [proxyChainProfilesOf] writes them into
+         * the names of the members of a proxy chain, as [proxyChainProfilesOf] writes them into
          * [proxyChainProfiles], in their order: separated by commas, a comma or a backslash that is part of a name
          * written after a backslash. A chain written before, whose names had no backslash, reads as it did.
          */
@@ -122,7 +122,7 @@ data class ProfileItem(
             return members
         }
 
-        /** PattNG: [members], the names of the members of a proxy chain in their order, as [proxyChainProfiles] holds them. */
+        /** [members], the names of the members of a proxy chain in their order, as [proxyChainProfiles] holds them. */
         fun proxyChainProfilesOf(members: List<String>): String =
             members.joinToString(",") { it.replace("\\", "\\\\").replace(",", "\\,") }
     }

@@ -21,7 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * PattNG: where the subscription editor reads what it opens on, finds the profiles it names and stores, or deletes, its
+ * where the subscription editor reads what it opens on, finds the profiles it names and stores, or deletes, its
  * subscription.
  */
 interface SubEditSource : ProfileNameSource {
@@ -45,7 +45,7 @@ interface SubEditSource : ProfileNameSource {
     suspend fun deleteSubscription(subId: String): Boolean
 }
 
-/** PattNG: an option of an update of the subscriptions the list starts, by the setting that holds it. */
+/** an option of an update of the subscriptions the list starts, by the setting that holds it. */
 enum class SubscriptionUpdateOption(val key: String) {
     UPDATE(AppConfig.PREF_UPDATE_SUBSCRIPTION),
     TEST_AFTER(AppConfig.PREF_AUTO_TEST_AFTER_UPDATE_SUBSCRIPTION),
@@ -53,7 +53,7 @@ enum class SubscriptionUpdateOption(val key: String) {
     SORT_AFTER_TEST(AppConfig.PREF_AUTO_SORT_AFTER_TEST),
 }
 
-/** PattNG: what an update of the subscriptions the list starts does, see [SubscriptionUpdateOptions.kind]. */
+/** what an update of the subscriptions the list starts does, see [SubscriptionUpdateOptions.kind]. */
 enum class SubscriptionUpdateKind {
     /** The subscriptions are updated, then their profiles tested, in the background, by the update service. */
     WITH_TESTS,
@@ -65,7 +65,7 @@ enum class SubscriptionUpdateKind {
     NONE,
 }
 
-/** PattNG: the options of an update of the subscriptions: those [on]; the others are off. */
+/** the options of an update of the subscriptions: those [on]; the others are off. */
 data class SubscriptionUpdateOptions(val on: Set<SubscriptionUpdateOption> = emptySet()) {
     operator fun get(option: SubscriptionUpdateOption): Boolean = option in on
 
@@ -82,7 +82,7 @@ data class SubscriptionUpdateOptions(val on: Set<SubscriptionUpdateOption> = emp
 }
 
 /**
- * PattNG: where the subscription list reads the subscriptions and stores what it changes of them, each off the main
+ * where the subscription list reads the subscriptions and stores what it changes of them, each off the main
  * thread and by the key of the subscription: deletes one, turns one on or off, or moves one; and the options of an
  * update it starts. A change the storage refused is told.
  */
@@ -125,7 +125,7 @@ interface SubscriptionListSource {
 }
 
 /**
- * PattNG: [SubEditSource] and [SubscriptionListSource] over [MmkvManager] and [SettingsManager], which own the
+ * [SubEditSource] and [SubscriptionListSource] over [MmkvManager] and [SettingsManager], which own the
  * subscriptions: it only moves their reads and writes off the main thread, and lets the editor's and the list's view
  * models be tested without them.
  */

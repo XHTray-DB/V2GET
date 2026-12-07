@@ -128,7 +128,7 @@ jobs:
         # build before anything is assembled or signed.
         ./gradlew :app:testPlaystoreDebugUnitTest
         ./gradlew licensePlaystoreReleaseReport
-        ./gradlew assemblePlaystoreRelease -PpattngVersion="${{ inputs.release_tag }}" -Pv2getApiUrl="${{ vars.V2GET_API_URL }}" -Pandroid.injected.signing.store.file=${{ steps.android_keystore.outputs.filePath }} -Pandroid.injected.signing.store.password="$KS_PASS" -Pandroid.injected.signing.key.alias="$KEY_ALIAS" -Pandroid.injected.signing.key.password="$KEY_PASS"
+        ./gradlew assemblePlaystoreRelease -PappVersion="${{ inputs.release_tag }}" -Pv2getApiUrl="${{ vars.V2GET_API_URL }}" -Pandroid.injected.signing.store.file=${{ steps.android_keystore.outputs.filePath }} -Pandroid.injected.signing.store.password="$KS_PASS" -Pandroid.injected.signing.key.alias="$KEY_ALIAS" -Pandroid.injected.signing.key.password="$KEY_PASS"
 
     - name: Upload arm64-v8a APK
       uses: actions/upload-artifact@v7

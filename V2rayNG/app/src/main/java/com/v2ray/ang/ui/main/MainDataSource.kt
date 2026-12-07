@@ -36,12 +36,12 @@ interface MainDataSource : Closeable {
     fun decodeAffiliationInfo(guid: String): ServerAffiliationInfo?
 
     /**
-     * PattNG: moves the profile [fromGuid] names to where the one [toGuid] names stands in the stored list of [groupId];
+     * moves the profile [fromGuid] names to where the one [toGuid] names stands in the stored list of [groupId];
      * false when the storage refused it, which leaves the list as it was.
      */
     fun moveServer(groupId: String, fromGuid: String, toGuid: String): Boolean
 
-    /** PattNG: removes the profile [guid] names; false when the storage refused it, which leaves the profile as it was. */
+    /** removes the profile [guid] names; false when the storage refused it, which leaves the profile as it was. */
     fun removeServer(guid: String): Boolean
     fun removeAllServer(): Int
     fun removeInvalidServerByGuid(guid: String): Int

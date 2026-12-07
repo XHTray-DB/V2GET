@@ -46,7 +46,7 @@ class AngApplication : Application() {
         // Ensure critical preference defaults are present in MMKV early
         SettingsManager.initApp(this)
 
-        // One-time cleanup after the removal of the Aether core: its saved profiles can no longer be read.
+        // One-time cleanup after the removal of an old core: its saved profiles can no longer be read.
         if (!MmkvManager.decodeSettingsBool(KEY_UNSUPPORTED_PROFILES_PURGED, false)) {
             MmkvManager.removeUnsupportedProfiles()
             MmkvManager.encodeSettings(KEY_UNSUPPORTED_PROFILES_PURGED, true)

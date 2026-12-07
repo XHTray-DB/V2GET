@@ -9,11 +9,35 @@ import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.ui.base.EditorOutcome
 import kotlinx.coroutines.flow.StateFlow
 
-/** PattNG: a subscription the policy group editor offers to draw members from: its [id], blank for all, and its [label]. */
+/**
+ * Makes [names] unique: the first of a name keeps it, a later one of the same name, or one named as a [reserved] label
+ * is, gets [numbered] with the next number from 2 that no other label, given or made, has.
+ */
+internal fun distinctLabels(
+    names: List<String>,
+    reserved: Set<String>,
+    numbered: (String, Int) -> String,
+): List<String> {
+    val taken = HashSet<String>(reserved)
+    taken.addAll(names)
+    val used = HashSet<String>(reserved)
+    return names.map { name ->
+        var label = name
+        if (!used.add(label)) {
+            var number = 2
+            do {
+                label = numbered(name, number++)
+            } while (label in taken || !used.add(label))
+        }
+        label
+    }
+}
+
+/** a subscription the policy group editor offers to draw members from: its [id], blank for all, and its [label]. */
 data class PolicyGroupSubscription(val id: String, val label: String)
 
 /**
- * PattNG: the subscriptions the policy group editor offers, [all] first, then [subscriptions], their keys beside their
+ * the subscriptions the policy group editor offers, [all] first, then [subscriptions], their keys beside their
  * names, under labels made unique, see [distinctLabels]: the list hands back the label picked, and two subscriptions
  * of the same name, or one named as [all] is, are two picks still.
  */
@@ -26,11 +50,11 @@ internal fun policyGroupSubscriptions(
     return listOf(PolicyGroupSubscription("", all)) + subscriptions.mapIndexed { index, (id, _) -> PolicyGroupSubscription(id, labels[index]) }
 }
 
-/** PattNG: the subscription of these, as [policyGroupSubscriptions] offers them, whose key is [id]; all when none is, as for a subscription gone. */
+/** the subscription of these, as [policyGroupSubscriptions] offers them, whose key is [id]; all when none is, as for a subscription gone. */
 internal fun List<PolicyGroupSubscription>.pick(id: String?): PolicyGroupSubscription = firstOrNull { it.id == id } ?: first()
 
 /**
- * PattNG: what the policy group editor saves: its fields as the screen has them, the [type] and the [subscriptionId] as
+ * what the policy group editor saves: its fields as the screen has them, the [type] and the [subscriptionId] as
  * picked, and the labels the screen shows for them, which make the group's description.
  */
 data class PolicyGroupEdit(
@@ -45,7 +69,7 @@ data class PolicyGroupEdit(
 )
 
 /**
- * PattNG: what the policy group editor opens on: the group's fields as stored, as a new group has them otherwise, the
+ * what the policy group editor opens on: the group's fields as stored, as a new group has them otherwise, the
  * key of the subscription it draws from, [pickedSubscription], to pick among [subscriptions], their keys beside their
  * names, and the [fallbackSuggestions] it offers.
  */
@@ -60,7 +84,7 @@ data class PolicyGroupOpening(
     val fallbackSuggestions: List<String>,
 )
 
-/** PattNG: the save and the delete of the policy group editor, see [ProfileEditorViewModel]. */
+/** the save and the delete of the policy group editor, see [ProfileEditorViewModel]. */
 class ServerGroupViewModel(
     application: Application,
     source: ProfileEditorSource,

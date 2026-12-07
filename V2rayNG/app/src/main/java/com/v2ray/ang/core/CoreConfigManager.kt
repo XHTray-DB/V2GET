@@ -68,7 +68,7 @@ object CoreConfigManager {
      */
     fun getV2rayConfig4Speedtest(context: Context, guid: String): ConfigResult {
         try {
-            // PattNG: the profiles routing rules send to are left out, which a test does not measure.
+            // the profiles routing rules send to are left out, which a test does not measure.
             val configContext = CoreConfigContextBuilder.build(context, guid, routingTargets = false)
                 ?: return ConfigResult(
                     status = false,
@@ -341,7 +341,7 @@ object CoreConfigManager {
     }
 
     /**
-     * PattNG: the hops of a proxy chain, [profiles] in order, each with its outbound as [convert] builds it; null when
+     * the hops of a proxy chain, [profiles] in order, each with its outbound as [convert] builds it; null when
      * there are none, or when a hop builds no outbound. A chain is built whole or not at all: without one of its hops it
      * would carry the traffic a shorter way than it names. Not built, a chain that is the main server is refused, see
      * [lacksMainOutbound], and so is the session for one that is a routing target, as for any target that cannot be
@@ -487,7 +487,7 @@ object CoreConfigManager {
             return firstMemberTag
         }
         return if (strategyType.supportsObservatory && profile.policyGroupTestOutbounds != false) {
-            // PattNG: the name the outbound built for the fallback is tagged with.
+            // the name the outbound built for the fallback is tagged with.
             CoreConfigContextBuilder.fallbackNameOf(profile)
                 ?.takeIf { it != AppConfig.TAG_PROXY }
             // Xray excludes dead random/roundRobin candidates only when fallbackTag is set;
@@ -514,7 +514,7 @@ object CoreConfigManager {
     }
 
     /**
-     * The outbounds of a latency test, without mux. PattNG: and passing every name on as it is, whatever their
+     * The outbounds of a latency test, without mux. and passing every name on as it is, whatever their
      * profiles set: a test has no DNS, so a name an outbound had Xray look up would be asked of the phone's own
      * resolver, outside the tunnel the test measures.
      */
@@ -535,7 +535,7 @@ object CoreConfigManager {
         configContext: CoreConfigContext,
         v2rayConfig: V2rayConfig,
     ): ConfigResult {
-        // PattNG: the ECH outbounds of the profiles get their tags and go after every other outbound, as written
+        // the ECH outbounds of the profiles get their tags and go after every other outbound, as written
         val content = when (val serialized = EchOutbound.serialize(v2rayConfig)) {
             is EchOutbound.Result.Done -> serialized.content
             is EchOutbound.Result.Invalid -> return echOutboundFailure(configContext.guid, serialized, when (serialized.error) {
@@ -558,7 +558,7 @@ object CoreConfigManager {
     }
 
     /**
-     * PattNG: [unresolved], a name by which a proxy chain, the subscription around a profile, a routing rule or the
+     * [unresolved], a name by which a proxy chain, the subscription around a profile, a routing rule or the
      * fallback of a policy group names a profile, and which no profile has any more, as after it was renamed or
      * deleted, several have, as a chain's hop, one without a server address has, or, as a chain's hop or a fallback,
      * only a profile of a type it cannot be has, see [CoreConfigContext.UnresolvedName], as a failure whose message,
@@ -576,7 +576,7 @@ object CoreConfigManager {
     }
 
     /**
-     * PattNG: whether [v2rayConfig], built for a profile, has neither the outbound tagged proxy nor the balancer of a
+     * whether [v2rayConfig], built for a profile, has neither the outbound tagged proxy nor the balancer of a
      * policy group that is the main server: the main server could not be built, its outbound skipped with a warning,
      * and Xray would send what no rule sends elsewhere out by the first outbound left, which is direct, while the app
      * shows the profile connected; what a rule sends to proxy it would drop. A custom configuration is never built
@@ -586,7 +586,7 @@ object CoreConfigManager {
         v2rayConfig.outbounds.none { it.tag == AppConfig.TAG_PROXY } &&
             v2rayConfig.routing.balancers.orEmpty().none { it.tag == AppConfig.TAG_BALANCER }
 
-    /** PattNG: see [lacksMainOutbound], as a failure whose message is meant for the screen. */
+    /** see [lacksMainOutbound], as a failure whose message is meant for the screen. */
     private fun mainOutboundFailure(context: Context, guid: String): ConfigResult {
         LogUtil.w(AppConfig.TAG, "The main server produced no outbound, guid=$guid")
         return ConfigResult(
@@ -598,7 +598,7 @@ object CoreConfigManager {
     }
 
     /**
-     * PattNG: the name a rule of [v2rayConfig], built for a profile, sends traffic to that the configuration has no
+     * the name a rule of [v2rayConfig], built for a profile, sends traffic to that the configuration has no
      * outbound of: the profile of that name, a routing target, could not be built, as a chain with a hop that cannot be,
      * say. Null when every rule has its outbound, or the balancer of a group in its place. The session is refused for
      * it, as for a target whose name no profile has, rather than send the rule's traffic another way than it names.
@@ -608,7 +608,7 @@ object CoreConfigManager {
             rule.outboundTag?.takeIf { tag -> lacksOutbound(v2rayConfig, tag) }
         }
 
-    /** PattNG: see [unbuiltRoutingTarget], as a failure whose message, which names [target], is meant for the screen. */
+    /** see [unbuiltRoutingTarget], as a failure whose message, which names [target], is meant for the screen. */
     private fun routingTargetFailure(context: Context, guid: String, target: String): ConfigResult {
         LogUtil.w(AppConfig.TAG, "The routing target '$target' could not be built; the session is refused, guid=$guid")
         return ConfigResult(
@@ -620,7 +620,7 @@ object CoreConfigManager {
     }
 
     /**
-     * PattNG: the name of the profile a policy group of [v2rayConfig], built for a profile, falls back to that the
+     * the name of the profile a policy group of [v2rayConfig], built for a profile, falls back to that the
      * configuration has no outbound of: that profile could not be built, as a chain with a hop that cannot be, say. Null
      * when every group falls back to an outbound that is there, or to none. Xray would drop the group's traffic whenever
      * its probes find no member alive, rather than send it by the fallback the group names; the session is refused for
@@ -632,7 +632,7 @@ object CoreConfigManager {
             balancer.fallbackTag?.takeIf { tag -> lacksOutbound(v2rayConfig, tag) }
         }
 
-    /** PattNG: see [unbuiltGroupFallback], as a failure whose message, which names [fallback], is meant for the screen. */
+    /** see [unbuiltGroupFallback], as a failure whose message, which names [fallback], is meant for the screen. */
     private fun groupFallbackFailure(context: Context, guid: String, fallback: String): ConfigResult {
         LogUtil.w(AppConfig.TAG, "The policy group fallback '$fallback' could not be built; the session is refused, guid=$guid")
         return ConfigResult(
@@ -643,11 +643,11 @@ object CoreConfigManager {
         )
     }
 
-    /** PattNG: whether [tag], which traffic is sent to, names neither a built-in outbound nor an outbound of [v2rayConfig]. */
+    /** whether [tag], which traffic is sent to, names neither a built-in outbound nor an outbound of [v2rayConfig]. */
     private fun lacksOutbound(v2rayConfig: V2rayConfig, tag: String): Boolean =
         tag.isNotBlank() && tag !in AppConfig.BUILTIN_OUTBOUND_TAGS && v2rayConfig.outbounds.none { it.tag == tag }
 
-    /** PattNG: a configuration whose ECH outbound cannot be used, as a failure whose message is meant for the screen. */
+    /** a configuration whose ECH outbound cannot be used, as a failure whose message is meant for the screen. */
     private fun echOutboundFailure(guid: String, result: EchOutbound.Result, message: String): ConfigResult {
         LogUtil.w(AppConfig.TAG, "ECH outbound cannot be used: $result, guid=$guid")
         return ConfigResult(status = false, guid = guid, errorMessage = message, localizedError = true)
@@ -808,7 +808,7 @@ object CoreConfigManager {
                 .distinct()
             val finalDomain = geositeCn + routingDomains
             // fakedns with all domains to make it always top priority
-            // PattNG: no "fakedns" block, so Xray-core applies its default fake IP pools
+            // no "fakedns" block, so Xray-core applies its default fake IP pools
             v2rayConfig.dns?.servers?.add(
                 0,
                 V2rayConfig.DnsBean.ServersBean(
@@ -820,7 +820,7 @@ object CoreConfigManager {
 
         if (SettingsManager.isVpnMode()) {
             //hev-socks5-tunnel dns routing
-            // PattNG: kept with Xray-core's TUN too, for the root LAN sharing and the clients of the local proxy,
+            // kept with Xray-core's TUN too, for the root LAN sharing and the clients of the local proxy,
             // whenever the core keeps that inbound
             if (SettingsManager.isLocalProxyKept()) {
                 v2rayConfig.routing.rules.add(
@@ -1248,7 +1248,7 @@ object CoreConfigManager {
 
 
     /**
-     * Resolve outbound domains to IPs and write resolved hosts to DNS map. PattNG: of [outbounds] alone when given.
+     * Resolve outbound domains to IPs and write resolved hosts to DNS map. of [outbounds] alone when given.
      */
     private fun resolveOutboundDomainsToHosts(v2rayConfig: V2rayConfig, outbounds: List<V2rayConfig.OutboundBean>? = null) {
         if (MmkvManager.decodeSettingsString(AppConfig.PREF_OUTBOUND_DOMAIN_RESOLVE_METHOD, AppConfig.DEFAULT_OUTBOUND_DOMAIN_RESOLVE_METHOD) != "1") {
@@ -1407,7 +1407,7 @@ object CoreConfigManager {
             rule.balancerTag = balancerTag
         }
 
-        // PattNG: a target that could not be built keeps its name here rather than fall back to proxy, the main server,
+        // a target that could not be built keeps its name here rather than fall back to proxy, the main server,
         // which would send the rule's traffic another way than it names: the session is refused for it, see
         // unbuiltRoutingTarget. A latency test, which leaves the targets out, clears the rules.
 

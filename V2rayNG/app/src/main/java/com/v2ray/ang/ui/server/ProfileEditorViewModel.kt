@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /**
- * PattNG: the save and the delete of the editor of a profile, see [EditorViewModel]: one made of other profiles, a
+ * the save and the delete of the editor of a profile, see [EditorViewModel]: one made of other profiles, a
  * proxy chain or a policy group, one the screen builds whole, see [ServerEditorViewModel], or a custom one. The profile
  * is stored as [guid]: the one the screen was opened on, or, for a new one, a guid of its own got before its first write,
  * so that a later save writes over what that one stored, even part of it, when the storage refused the rest. A new one

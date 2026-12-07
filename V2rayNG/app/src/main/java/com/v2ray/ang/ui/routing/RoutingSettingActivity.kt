@@ -108,7 +108,7 @@ class RoutingSettingActivity : HelperBaseComponentActivity() {
             onBackClick = { finish() },
             onAddRule = { startActivity(Intent(this, RoutingEditActivity::class.java)) },
             onEditRule = { position, id ->
-                // PattNG: with the rule's id, by which the editor finds it, the list's order having maybe changed since.
+                // with the rule's id, by which the editor finds it, the list's order having maybe changed since.
                 startActivity(Intent(this, RoutingEditActivity::class.java).putExtra("position", position).putExtra(EXTRA_RULE_ID, id))
             },
             onDomainStrategySelected = { value ->
@@ -138,7 +138,7 @@ class RoutingSettingActivity : HelperBaseComponentActivity() {
                 val stored = SettingsManager.resetRoutingRulesetsFromPresets(this@RoutingSettingActivity, type)
                 launch(Dispatchers.Main) {
                     viewModel.reload()
-                    // PattNG: a preset the storage refused is told.
+                    // a preset the storage refused is told.
                     if (stored) toastSuccess(R.string.toast_success) else toastError(R.string.toast_failure)
                 }
             } catch (e: Exception) {
@@ -186,7 +186,7 @@ class RoutingSettingActivity : HelperBaseComponentActivity() {
     }
 
     private fun export2Clipboard() {
-        // PattNG: the rules as stored, read off the main thread once the changes the list asked for are stored.
+        // the rules as stored, read off the main thread once the changes the list asked for are stored.
         lifecycleScope.launch {
             val rulesetList = viewModel.storedRules()
             if (rulesetList.isEmpty()) {
@@ -221,7 +221,7 @@ fun RoutingSettingScreen(
     val lazyListState = rememberLazyListState()
     val reorderableState = rememberReorderableLazyListState(lazyListState) { from, to ->
         // Lazy list indices include the preceding non-rule content, so resolve the stable rule keys.
-        // PattNG: by the ids, which the view model finds in the list it holds.
+        // by the ids, which the view model finds in the list it holds.
         viewModel.move(from.key as? String ?: return@rememberReorderableLazyListState, to.key as? String ?: return@rememberReorderableLazyListState)
     }
 

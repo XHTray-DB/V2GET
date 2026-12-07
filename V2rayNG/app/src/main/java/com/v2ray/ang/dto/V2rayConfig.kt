@@ -227,7 +227,7 @@ data class V2rayConfig(
                 val enableSessionResumption: Boolean? = null,
                 var echConfigList: String? = null,
                 var echSockopt: SockoptBean? = null,
-                // PattNG: the profile's ECH outbound as written, which EchOutbound.serialize checks, links and
+                // the profile's ECH outbound as written, which EchOutbound.serialize checks, links and
                 // appends; never serialized
                 @Transient var echOutbound: String? = null,
                 var verifyPeerCertByName: String? = null,

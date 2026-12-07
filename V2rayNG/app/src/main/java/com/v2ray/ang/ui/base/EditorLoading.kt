@@ -10,7 +10,7 @@ import androidx.compose.ui.Modifier
 import com.v2ray.ang.ui.compose.AppTopBar
 
 /**
- * PattNG: an editor screen while what it opens on is read off the main thread, see [EditorViewModel.openedWith]: its top
+ * an editor screen while what it opens on is read off the main thread, see [EditorViewModel.openedWith]: its top
  * bar, titled [title], with Back, which [onBackClick] takes, and the bar's progress line.
  */
 @Composable

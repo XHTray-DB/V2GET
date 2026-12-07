@@ -298,7 +298,7 @@ object V2GetConfigSource {
     }
 
     /**
-     * Reads the files (`conf.json`, then `conf2.json`), builds one profile per link and keeps the chosen server selected (the first one
+     * Reads the files (`conf.json`, then `conf2.json`; when `conf.json` is missing, `conf2.json` alone), builds one profile per link and keeps the chosen server selected (the first one
      * when none is chosen yet or it left the file). A link that does not parse is skipped; the call fails only
      * when none does. When the download fails, the links of the last good download are used. Blocking; call it
      * off the main thread.
@@ -314,14 +314,16 @@ object V2GetConfigSource {
             downloadError = "${e.javaClass.simpleName}: ${e.message.orEmpty()}"
             LogUtil.e(AppConfig.TAG, "V2GetConfigSource: download failed", e)
         }
-        // Only a download that failed falls back to the last good one: a file that was emptied on purpose stays empty.
-        if (downloadError != null) {
+        val secondary = secondaryUris()
+        // When conf.json cannot be had (missing, 404, no network), conf2.json stands in for it. Only when conf2.json
+        // has nothing either does the last good conf.json serve. A file that was emptied on purpose stays empty.
+        if (downloadError != null && secondary.isEmpty()) {
             uris = cachedUris()
             if (uris.isEmpty()) return "دریافت کانفیگ از گیت‌هاب ناموفق بود (و نسخهٔ ذخیره‌شده‌ای وجود ندارد): $downloadError"
         }
         val primaryUris = uris
         // The links of conf.json come first; those of conf2.json follow, each server once.
-        uris = (primaryUris + secondaryUris()).distinct()
+        uris = (primaryUris + secondary).distinct()
         if (uris.isEmpty()) {
             // Both files were read and both hold no server: the servers of the older files go with them.
             removeAllServers()

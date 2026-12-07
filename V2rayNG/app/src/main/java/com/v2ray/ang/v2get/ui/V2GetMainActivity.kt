@@ -216,7 +216,20 @@ class V2GetMainActivity : HelperBaseComponentActivity() {
         }
 
         // The design is written right to left, and the screens are Persian-only.
+        // The connection page covers the screen while a connection is made, and stays a moment at 100% once it is up.
+        var connectingPage by remember { mutableStateOf(false) }
+        LaunchedEffect(state.connection) {
+            when (state.connection) {
+                V2GetConnection.Connecting -> connectingPage = true
+                V2GetConnection.Connected -> {
+                    if (connectingPage) kotlinx.coroutines.delay(900)
+                    connectingPage = false
+                }
+                else -> connectingPage = false
+            }
+        }
         V2GetThemeHost {
+          androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
             Scaffold(
                 modifier = Modifier.fillMaxSize().v2getBackground(),
                 containerColor = Color.Transparent,
@@ -277,6 +290,13 @@ class V2GetMainActivity : HelperBaseComponentActivity() {
                     }
                 }
             }
+            if (connectingPage) {
+                ConnectingOverlay(state.connection, state.phase) {
+                    // Once connected the page only closes; before that the X cancels the connection.
+                    if (state.connection == V2GetConnection.Connected) connectingPage = false else toggleConnection()
+                }
+            }
+          }
         }
     }
 

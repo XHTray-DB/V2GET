@@ -191,6 +191,8 @@ fun ConnectTab(
             SpeedCard(R.string.v2get_upload, R.drawable.ic_v2g_arrow_up, connected, state.live.upSpeed, state.live.up, Modifier.weight(1f))
         }
         Spacer(Modifier.height(14.dp))
+        DailyUsageBar(state.session)
+        Spacer(Modifier.height(14.dp))
         // The whole card opens the server list: the swap icon on it is what the person taps to change the server.
         GlassCard(Modifier.fillMaxWidth()) {
             Row(

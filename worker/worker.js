@@ -15,6 +15,9 @@
 const enc = new TextEncoder();
 const PBKDF2_ITERATIONS = 100000; // the most Workers' WebCrypto accepts
 const SESSION_TTL = 7 * 24 * 3600;
+// A session lives past SESSION_TTL for as long as its account is still valid (no expiry date: up to this cap),
+// so a user is not signed out in the middle of the account's period.
+const SESSION_MAX_TTL = 400 * 24 * 3600;
 const MAX_FAILS = 10;
 const FAIL_WINDOW = 900;
 const MAX_DELTA = 50 * 1024 ** 3;
@@ -145,6 +148,21 @@ const SCHEMA = [
     at INTEGER NOT NULL,
     PRIMARY KEY (username, session_id, seq)
   )`,
+  `CREATE TABLE IF NOT EXISTS device_log (
+    id TEXT PRIMARY KEY,
+    username TEXT NOT NULL DEFAULT '',
+    ip TEXT NOT NULL DEFAULT '',
+    version TEXT NOT NULL DEFAULT '',
+    first_seen INTEGER NOT NULL,
+    last_seen INTEGER NOT NULL,
+    hits INTEGER NOT NULL DEFAULT 1
+  )`,
+  `CREATE INDEX IF NOT EXISTS device_log_user ON device_log (username, last_seen)`,
+  `CREATE TABLE IF NOT EXISTS rate_limit (
+    key TEXT PRIMARY KEY,
+    count INTEGER NOT NULL,
+    window_start INTEGER NOT NULL
+  )`,
 ];
 
 let schemaReady = null;
@@ -158,6 +176,63 @@ function ensureSchema(env) {
     });
   }
   return schemaReady;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Anti-spam and device log. A fixed-window counter in D1 (table rate_limit) bounds logins, guest pings and failed
+// admin attempts per IP; table device_log keeps the latest IP of every signed-in session and every guest device.
+// ---------------------------------------------------------------------------------------------------------------
+
+function clientIp(request) {
+  return request.headers.get("CF-Connecting-IP") || "";
+}
+
+/** Counts one hit for [key] in a window of [windowSec] seconds and returns the count inside the window. */
+async function rateHit(env, key, windowSec, nowMs) {
+  const start = nowMs - windowSec * 1000;
+  const row = await env.DB.prepare(
+    "INSERT INTO rate_limit (key, count, window_start) VALUES (?, 1, ?) " +
+      "ON CONFLICT(key) DO UPDATE SET " +
+      "count = CASE WHEN window_start < ? THEN 1 ELSE count + 1 END, " +
+      "window_start = CASE WHEN window_start < ? THEN ? ELSE window_start END " +
+      "RETURNING count",
+  )
+    .bind(key, nowMs, start, start, nowMs)
+    .first();
+  return row ? Number(row.count) : 1;
+}
+
+/** The count of [key] inside its window, without counting a hit. */
+async function rateCount(env, key, windowSec, nowMs) {
+  const row = await env.DB.prepare("SELECT count, window_start FROM rate_limit WHERE key = ?").bind(key).first();
+  return row && Number(row.window_start) >= nowMs - windowSec * 1000 ? Number(row.count) : 0;
+}
+
+function tooMany() {
+  return json({ error: "too_many_requests" }, 429);
+}
+
+/** Writes the device's latest IP; an unchanged IP is rewritten at most every ten minutes, so a busy app costs few writes. */
+async function recordDevice(env, id, username, ip, version, nowMs) {
+  try {
+    await env.DB.prepare(
+      "INSERT INTO device_log (id, username, ip, version, first_seen, last_seen, hits) VALUES (?, ?, ?, ?, ?, ?, 1) " +
+        "ON CONFLICT(id) DO UPDATE SET ip = excluded.ip, version = excluded.version, last_seen = excluded.last_seen, " +
+        "hits = device_log.hits + 1 " +
+        "WHERE device_log.ip != excluded.ip OR device_log.last_seen < excluded.last_seen - 600000",
+    )
+      .bind(id, username, ip.slice(0, 64), String(version || "").slice(0, 24), nowMs, nowMs)
+      .run();
+  } catch (error) {
+    // The log is a help: a failure of it never stops a request.
+  }
+}
+
+/** The id a session has in the device log: the start of its token's hash, so the token itself is never stored. */
+async function deviceIdOf(request) {
+  const header = request.headers.get("Authorization") || "";
+  if (!header.startsWith("Bearer ")) return null;
+  return "s:" + toHex(await sha256(header.slice(7).trim())).slice(0, 16);
 }
 
 function rowToUser(row) {
@@ -259,10 +334,8 @@ async function updateGate(request, env) {
 }
 
 async function adminRelease(request, env, nowMs) {
-  const given = request.headers.get("X-Admin-Secret") || "";
-  if (!env.ADMIN_SECRET || !equalBytes(await sha256(given), await sha256(env.ADMIN_SECRET))) {
-    return json({ error: "forbidden" }, 403);
-  }
+  const denied = await requireAdmin(request, env);
+  if (denied) return denied;
   const body = await readJson(request);
   const version = String(body.version || "").trim().replace(/^v/i, "");
   const url = String(body.url || "").trim();
@@ -285,6 +358,9 @@ async function adminRelease(request, env, nowMs) {
 }
 
 async function login(request, env, nowMs) {
+  // Anti-spam: one IP may try this many logins in ten minutes (generous, since many phones share a carrier address).
+  const ip = clientIp(request);
+  if (ip && (await rateHit(env, "login:" + ip, 600, nowMs)) > 60) return tooMany();
   const body = await readJson(request);
   const username = normalizeUsername(body.username);
   const password = typeof body.password === "string" ? body.password : "";
@@ -325,7 +401,9 @@ async function login(request, env, nowMs) {
   const statements = [
     env.DB.prepare("INSERT INTO sessions (token_id, username, created) VALUES (?, ?, ?)").bind(tokenId, username, nowMs),
     // Expired sessions are swept when someone signs in; nothing else ever removes them.
-    env.DB.prepare("DELETE FROM sessions WHERE created < ?").bind(nowMs - SESSION_TTL * 1000),
+    env.DB.prepare("DELETE FROM sessions WHERE created < ?").bind(nowMs - SESSION_MAX_TTL * 1000),
+    env.DB.prepare("DELETE FROM device_log WHERE last_seen < ?").bind(nowMs - 30 * 86400000),
+    env.DB.prepare("DELETE FROM rate_limit WHERE window_start < ?").bind(nowMs - 86400000),
   ];
   // The newest sessions stay, up to the account's device limit; the oldest ones are signed out.
   const limit = await deviceLimit(env, username);
@@ -340,6 +418,7 @@ async function login(request, env, nowMs) {
   // Nothing is deleted when nothing failed: a row that is not there costs nothing to leave alone.
   if (failRow) statements.push(env.DB.prepare("DELETE FROM login_fails WHERE username = ?").bind(username));
   await env.DB.batch(statements);
+  await recordDevice(env, "s:" + tokenId.slice(0, 16), username, ip, request.headers.get("X-App-Version"), nowMs);
 
   return json({
     success: true,
@@ -354,13 +433,18 @@ async function sessionUser(request, env, nowMs) {
   const header = request.headers.get("Authorization") || "";
   if (!header.startsWith("Bearer ")) return null;
   const tokenId = toHex(await sha256(header.slice(7).trim()));
-  const minCreated = nowMs - SESSION_TTL * 1000;
-  const find = () =>
-    env.DB.prepare(
-      "SELECT u.* FROM sessions s JOIN users u ON u.username = s.username WHERE s.token_id = ? AND s.created > ?",
+  const minCreated = nowMs - SESSION_MAX_TTL * 1000;
+  const find = async () => {
+    const found = await env.DB.prepare(
+      "SELECT u.*, s.created AS session_created FROM sessions s JOIN users u ON u.username = s.username WHERE s.token_id = ? AND s.created > ?",
     )
       .bind(tokenId, minCreated)
       .first();
+    if (!found) return null;
+    // Older than SESSION_TTL: still good while the account itself has not expired.
+    const young = Number(found.session_created) > nowMs - SESSION_TTL * 1000;
+    return young || expiryMillis(found.expires_at) > nowMs ? found : null;
+  };
   let row = await find();
   if (!row && env.V2GET_KV) {
     // A session made before the move to D1: copied over once, with its own creation time, so it expires when it would have.
@@ -382,7 +466,7 @@ async function sessionWithoutUser(request, env, nowMs) {
   if (!header.startsWith("Bearer ")) return false;
   const tokenId = toHex(await sha256(header.slice(7).trim()));
   const row = await env.DB.prepare("SELECT 1 AS found FROM sessions WHERE token_id = ? AND created > ?")
-    .bind(tokenId, nowMs - SESSION_TTL * 1000)
+    .bind(tokenId, nowMs - SESSION_MAX_TTL * 1000)
     .first();
   return Boolean(row);
 }
@@ -431,10 +515,8 @@ async function usage(request, env, user, nowMs) {
 }
 
 async function adminUser(request, env, nowMs) {
-  const given = request.headers.get("X-Admin-Secret") || "";
-  if (!env.ADMIN_SECRET || !equalBytes(await sha256(given), await sha256(env.ADMIN_SECRET))) {
-    return json({ error: "forbidden" }, 403);
-  }
+  const denied = await requireAdmin(request, env);
+  if (denied) return denied;
   const body = await readJson(request);
   const username = normalizeUsername(body.username);
   if (!username) return json({ error: "invalid_username" }, 400);
@@ -496,8 +578,13 @@ async function adminUser(request, env, nowMs) {
 // ---------------------------------------------------------------------------------------------------------------
 
 async function requireAdmin(request, env) {
+  const nowMs = Date.now();
+  const ip = clientIp(request);
+  // Anti-spam: ten wrong secrets from one IP lock the admin endpoints for that IP for fifteen minutes.
+  if (ip && (await rateCount(env, "adm:" + ip, 900, nowMs)) >= 10) return tooMany();
   const given = request.headers.get("X-Admin-Secret") || "";
   if (!env.ADMIN_SECRET || !equalBytes(await sha256(given), await sha256(env.ADMIN_SECRET))) {
+    if (ip) await rateHit(env, "adm:" + ip, 900, nowMs);
     return json({ error: "forbidden" }, 403);
   }
   return null;
@@ -507,104 +594,138 @@ const ADMIN_PAGE = `<!doctype html>
 <html lang="fa" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
 <title>V2GET Admin</title>
 <style>
-:root{--ink:#2a1320;--muted:#7a5a68;--pink:#ff758f;--hot:#e20476;--soft:#fff0f3;--line:#f5c9d3;--ok:#10b981}
-*{box-sizing:border-box}
-body{margin:0;font-family:system-ui,Tahoma,sans-serif;background:linear-gradient(#fff5f7,#ffe3ea);color:var(--ink);min-height:100vh}
-.wrap{max-width:900px;margin:0 auto;padding:14px}
-h1{font-size:20px;margin:6px 0 12px}
-.card{background:#fff;border:1px solid var(--line);border-radius:18px;padding:14px;margin-bottom:12px;box-shadow:0 6px 20px #e2047614}
-input,textarea{width:100%;padding:10px;border:1px solid var(--line);border-radius:12px;font:inherit;background:var(--soft);margin:4px 0}
-button{border:0;border-radius:999px;padding:9px 14px;font:inherit;font-weight:700;color:#fff;background:linear-gradient(90deg,var(--pink),var(--hot));cursor:pointer;margin:2px}
-button.alt{background:#fff;color:var(--hot);border:1px solid var(--line)}
-button.bad{background:#b3261e}
-.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
-.tabs button{background:#fff;color:var(--hot);border:1px solid var(--line)}
-.tabs button.on{background:linear-gradient(90deg,var(--pink),var(--hot));color:#fff}
-table{width:100%;border-collapse:collapse;font-size:13px}
-td,th{padding:7px 5px;border-bottom:1px solid var(--line);text-align:right;vertical-align:top}
-.scroll{overflow-x:auto}
-.tag{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;background:var(--soft);color:var(--hot)}
-.tag.ok{background:#d9f7ec;color:#0b7a56}
-.row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-#msg{position:fixed;bottom:14px;left:14px;right:14px;background:var(--ink);color:#fff;padding:10px 14px;border-radius:14px;display:none;z-index:9}
+:root{--bg1:#fff5f7;--bg2:#ffe3ea;--card:#fff;--ink:#2a1320;--muted:#7a5a68;--pink:#ff758f;--hot:#e20476;--soft:#fff0f3;--line:#f5c9d3;--ok:#10b981;--warn:#f59e0b;--bad:#ef4444;--shadow:#e2047614}
+@media(prefers-color-scheme:dark){:root{--bg1:#1a0f15;--bg2:#241019;--card:#2a1822;--ink:#fbeef2;--muted:#c9a3b1;--soft:#35202b;--line:#4a2d3a;--shadow:#00000040}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;font-family:system-ui,Tahoma,sans-serif;background:linear-gradient(var(--bg1),var(--bg2)) fixed;color:var(--ink);min-height:100vh;padding-bottom:84px}
+.wrap{max-width:760px;margin:0 auto;padding:14px}
+.top{display:flex;align-items:center;gap:10px;margin:4px 0 12px}
+.logo{width:38px;height:38px;border-radius:12px;background:linear-gradient(135deg,var(--pink),var(--hot));display:grid;place-items:center;color:#fff;font-weight:900}
+.top h1{font-size:18px;margin:0;flex:1}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px;margin-bottom:12px;box-shadow:0 6px 20px var(--shadow)}
+input,textarea,select{width:100%;padding:11px;border:1px solid var(--line);border-radius:12px;font:inherit;background:var(--soft);color:var(--ink);margin:4px 0}
+label{font-size:12px;color:var(--muted);display:block;margin-top:6px}
+button{border:0;border-radius:999px;padding:10px 16px;font:inherit;font-weight:700;color:#fff;background:linear-gradient(90deg,var(--pink),var(--hot));cursor:pointer}
+button.alt{background:var(--card);color:var(--hot);border:1px solid var(--line)}
+button.bad{background:var(--bad)}
+button.sm{padding:7px 12px;font-size:13px}
+button:disabled{opacity:.5}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 6px;text-align:center}
+.stat b{display:block;font-size:18px}
+.stat span{font-size:11px;color:var(--muted)}
+.chips{display:flex;gap:6px;overflow-x:auto;padding:2px 0 8px}
+.chip{white-space:nowrap;padding:6px 12px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--muted);font-size:13px;font-weight:700;cursor:pointer}
+.chip.on{background:linear-gradient(90deg,var(--pink),var(--hot));color:#fff;border-color:transparent}
+.user{cursor:pointer}
+.urow{display:flex;align-items:center;gap:8px}
+.urow .name{font-weight:800;flex:1;word-break:break-all}
+.tag{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:700;background:var(--soft);color:var(--hot)}
+.tag.ok{background:#d9f7ec;color:#0b7a56}.tag.warn{background:#fff1d6;color:#a15c00}.tag.bad{background:#fde0e0;color:#b3261e}
+.bar{height:9px;border-radius:5px;background:var(--soft);overflow:hidden;margin:9px 0 5px}
+.bar i{display:block;height:100%;border-radius:5px;background:var(--pink)}
+.meta{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);gap:8px;flex-wrap:wrap}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.btns{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
 .muted{color:var(--muted);font-size:12px}
+.tabbar{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding:6px 6px calc(6px + env(safe-area-inset-bottom));z-index:5}
+.tabbar button{flex:1;background:none;color:var(--muted);border-radius:12px;font-size:12px;padding:8px 2px}
+.tabbar button.on{color:var(--hot);background:var(--soft)}
+.fab{position:fixed;left:16px;bottom:84px;width:54px;height:54px;border-radius:50%;font-size:28px;padding:0;z-index:6;box-shadow:0 8px 22px #e2047655}
+.bg{position:fixed;inset:0;background:#0007;z-index:20;display:flex;align-items:flex-end;justify-content:center}
+.sheet{background:var(--card);width:100%;max-width:560px;max-height:88vh;overflow-y:auto;border-radius:22px 22px 0 0;padding:16px 16px calc(18px + env(safe-area-inset-bottom));animation:up .2s ease-out}
+@keyframes up{from{transform:translateY(40px);opacity:0}to{transform:none;opacity:1}}
+.sheet h3{margin:0 0 8px;font-size:16px}
+.sec{border-top:1px solid var(--line);margin-top:12px;padding-top:8px}
+.empty{text-align:center;color:var(--muted);padding:28px 0}
+#msg{position:fixed;bottom:90px;left:14px;right:14px;background:var(--ink);color:var(--bg1);padding:11px 14px;border-radius:14px;display:none;z-index:50;text-align:center}
+[hidden]{display:none!important}
 </style>
 </head>
 <body>
 <div class="wrap">
-<h1>V2GET - پنل مدیریت</h1>
+<div class="top"><div class="logo">V</div><h1>V2GET - پنل مدیریت</h1><button class="alt sm" id="out" hidden>خروج</button></div>
 
 <div id="login" class="card">
-<div>رمز ادمین (ADMIN_SECRET) را وارد کنید:</div>
+<label>رمز ادمین (ADMIN_SECRET)</label>
 <input id="secret" type="password" autocomplete="off">
-<button id="go">ورود</button>
+<button id="go" style="width:100%;margin-top:8px">ورود</button>
 </div>
 
 <div id="app" hidden>
-<div class="tabs" id="tabs"></div>
+<div class="stats" id="stats"></div>
 
-<div id="t-users" class="tab">
+<div id="p-users">
+<input id="search" placeholder="جستجوی کاربر...">
+<div class="chips" id="chips"></div>
+<div id="list"></div>
+</div>
+
+<div id="p-release" hidden>
+<div class="card" id="r-cur"></div>
 <div class="card">
-<input id="search" placeholder="جستجوی نام کاربری">
-<div class="scroll"><table><thead><tr><th>کاربر</th><th>مصرف</th><th>انقضا</th><th>دستگاه</th><th>عملیات</th></tr></thead><tbody id="rows"></tbody></table></div>
-<div class="muted" id="count"></div>
+<h3 style="margin:0 0 4px">انتشار نسخه جدید</h3>
+<label>شماره نسخه (مثل 2.4.1)</label><input id="r-ver" dir="ltr">
+<label>لینک دانلود APK (https)</label><input id="r-url" dir="ltr" placeholder="https://github.com/.../releases/download/.../app.apk">
+<label>توضیح تغییرات (اختیاری)</label><textarea id="r-notes" rows="3" maxlength="500"></textarea>
+<label style="display:flex;gap:8px;align-items:center;color:var(--ink)"><input id="r-force" type="checkbox" style="width:auto;margin:0"> اجباری (نسخه‌های قدیمی‌تر قفل می‌شوند)</label>
+<div class="btns"><button id="r-save">ثبت نسخه</button><button class="alt" id="r-test">تست لینک</button></div>
 </div>
 </div>
 
-<div id="t-new" class="tab" hidden>
-<div class="card">
-<div class="row"><div>نام کاربری<input id="n-user"></div><div>رمز (حداقل ۸ حرف)<input id="n-pass"></div></div>
-<div class="row"><div>حجم (گیگابایت)<input id="n-quota" type="number" value="50"></div><div>مدت (روز)<input id="n-days" type="number" value="30"></div></div>
-<div class="row"><div>نام نمایشی<input id="n-name"></div><div>نوع اشتراک<input id="n-plan"></div></div>
-<button id="n-save">ساخت کاربر</button>
-<div class="muted">برای ویرایش کاربر موجود، همین فرم را با همان نام کاربری پر کنید (رمز خالی = بدون تغییر).</div>
-</div>
+<div id="p-guests" hidden>
+<div class="card"><div class="muted" id="g-sum">در حال بارگذاری...</div><div class="btns"><button class="alt sm" id="g-ref">تازه‌سازی</button></div></div>
+<div id="g-list"></div>
 </div>
 
-<div id="t-release" class="tab" hidden>
-<div class="card">
-<div class="muted" id="r-now"></div>
-<div class="row"><div>نسخه (مثل 2.4)<input id="r-ver"></div><div>لینک دانلود APK<input id="r-url" dir="ltr"></div></div>
-<div>توضیح<input id="r-notes"></div>
-<label><input id="r-force" type="checkbox" checked style="width:auto"> اجباری (کاربران قدیمی‌تر قفل می‌شوند)</label><br>
-<button id="r-save">ثبت نسخه</button>
-</div>
-</div>
-
-<div id="t-ann" class="tab" hidden>
+<div id="p-ann" hidden>
 <div class="card">
 <div class="muted" id="a-now"></div>
-<div>متن اعلان<textarea id="a-text" rows="3" maxlength="300"></textarea></div>
-<div>لینک (اختیاری)<input id="a-url" dir="ltr"></div>
-<button id="a-save">نمایش برای همه</button>
-<button id="a-clear" class="alt">برداشتن اعلان</button>
+<label>متن اعلان (حداکثر ۳۰۰ حرف)</label><textarea id="a-text" rows="3" maxlength="300"></textarea>
+<label>لینک (اختیاری)</label><input id="a-url" dir="ltr">
+<div class="btns"><button id="a-save">نمایش برای همه</button><button class="alt" id="a-clear">برداشتن اعلان</button></div>
 </div>
 </div>
 
-<div id="t-set" class="tab" hidden>
+<div id="p-set" hidden>
 <div class="card">
-<div>حداکثر دستگاه هر حساب (۰ = نامحدود)<input id="s-dev" type="number" min="0"></div>
-<button id="s-save">ذخیره</button>
-<div class="muted">وقتی دستگاه جدید وارد شود، قدیمی‌ترین نشست‌ها خارج می‌شوند. برای یک کاربر خاص، در ساخت/ویرایش کاربر از API مقدار maxDevices بدهید.</div>
+<label>حداکثر دستگاه هر حساب (۰ = نامحدود)</label><input id="s-dev" type="number" min="0">
+<div class="btns"><button id="s-save">ذخیره</button></div>
+<div class="muted">با ورود دستگاه جدید، قدیمی‌ترین نشست‌ها خارج می‌شوند. برای هر کاربر می‌توانید مقدار جدا هم بدهید (داخل برگه کاربر).</div>
 </div>
 </div>
 </div>
 </div>
+
+<button class="fab" id="fab" hidden>+</button>
+<div class="tabbar" id="tabbar" hidden></div>
 <div id="msg"></div>
 
 <script>
 var $ = function (id) { return document.getElementById(id); };
-var secret = sessionStorage.getItem("v2g_s") || "";
-var state = { users: [] };
-var TABS = [["users", "کاربران"], ["new", "کاربر جدید"], ["release", "نسخه برنامه"], ["ann", "اعلان"], ["set", "تنظیمات"]];
+var GIB = 1073741824;
+var secret = "";
+try { secret = sessionStorage.getItem("s") || ""; } catch (e) {}
+var S = { users: [], devs: {}, release: null, ann: null, maxDevices: 0, filter: "all", q: "", tab: "users" };
+var NL = String.fromCharCode(10);
 
-function say(text) {
-  var m = $("msg"); m.textContent = text; m.style.display = "block";
-  setTimeout(function () { m.style.display = "none"; }, 3500);
+function h(tag, props, kids) {
+  var e = document.createElement(tag);
+  for (var k in (props || {})) {
+    var v = props[k];
+    if (k === "class") e.className = v;
+    else if (k === "text") e.textContent = v;
+    else if (k.slice(0, 2) === "on") e[k] = v;
+    else e.setAttribute(k, v);
+  }
+  (kids || []).forEach(function (c) { if (c != null) e.appendChild(typeof c === "string" ? document.createTextNode(c) : c); });
+  return e;
 }
+function say(t) { var m = $("msg"); m.textContent = t; m.style.display = "block"; setTimeout(function () { m.style.display = "none"; }, 3200); }
 function api(path, body) {
   return fetch(path, {
     method: body ? "POST" : "GET",
@@ -618,122 +739,265 @@ function api(path, body) {
     });
   });
 }
-function logout() {
-  secret = ""; sessionStorage.removeItem("v2g_s");
-  $("app").hidden = true; $("login").hidden = false;
+function fail(e) { say(e.message || "خطا"); }
+function logout() { secret = ""; try { sessionStorage.removeItem("s"); } catch (e) {} $("app").hidden = true; $("tabbar").hidden = true; $("fab").hidden = true; $("out").hidden = true; $("login").hidden = false; }
+function copy(text) {
+  if (navigator.clipboard) navigator.clipboard.writeText(text).then(function () { say("کپی شد"); }, function () { say("کپی نشد"); });
+  else say("کپی پشتیبانی نمی‌شود");
 }
-function gb(bytes) { return (bytes / 1073741824).toFixed(2); }
+function fmt(bytes) { return bytes >= GIB ? (bytes / GIB).toFixed(2) + " GB" : (bytes / 1048576).toFixed(0) + " MB"; }
 function today() { return new Date().toISOString().slice(0, 10); }
-function addDays(from, days) {
-  var base = from && from > today() ? new Date(from + "T00:00:00Z") : new Date(today() + "T00:00:00Z");
-  base.setUTCDate(base.getUTCDate() + days);
-  return base.toISOString().slice(0, 10);
+function daysLeft(u) {
+  if (!u.expiresAt) return null;
+  var ms = Date.parse(u.expiresAt.length === 10 ? u.expiresAt + "T23:59:59Z" : u.expiresAt);
+  return isNaN(ms) ? null : Math.ceil((ms - Date.now()) / 86400000);
 }
-function show(tab) {
-  TABS.forEach(function (t) {
-    $("t-" + t[0]).hidden = t[0] !== tab;
-    $("tab-" + t[0]).className = t[0] === tab ? "on" : "";
+function addDays(u, n) {
+  var d = daysLeft(u);
+  var base = d !== null && d > 0 ? new Date(Date.parse(u.expiresAt.slice(0, 10) + "T00:00:00Z")) : new Date(today() + "T00:00:00Z");
+  return new Date(base.getTime() + n * 86400000).toISOString().slice(0, 10);
+}
+function ago(ms) {
+  var s = Math.floor((Date.now() - ms) / 1000);
+  if (s < 60) return "لحظاتی پیش";
+  if (s < 3600) return Math.floor(s / 60) + " دقیقه پیش";
+  if (s < 86400) return Math.floor(s / 3600) + " ساعت پیش";
+  return Math.floor(s / 86400) + " روز پیش";
+}
+function devRow(d, showLive) {
+  var tags = [];
+  if (showLive) tags.push(h("span", { class: "tag " + (d.live ? "ok" : ""), text: d.live ? "وارد" : "خارج‌شده" }));
+  return h("div", { class: "card", style: "margin:6px 0;padding:10px" }, [
+    h("div", { class: "urow" }, [h("b", { text: d.ip || "؟", dir: "ltr", style: "flex:1;cursor:pointer", onclick: function () { copy(d.ip); } })].concat(tags)),
+    h("div", { class: "meta" }, [h("span", { text: "نسخه " + (d.version || "؟") }), h("span", { text: ago(d.lastSeen) }), h("span", { text: d.hits + " بار" })])
+  ]);
+}
+function loadGuests() {
+  return api("/api/v1/admin/devices?kind=guest").then(function (d) {
+    var list = d.devices || [], box = $("g-list"); box.textContent = "";
+    var day = Date.now() - 86400000, recent = list.filter(function (x) { return x.lastSeen > day; }).length;
+    var ips = {}; list.forEach(function (x) { ips[x.ip] = 1; });
+    $("g-sum").textContent = list.length + " دستگاه مهمان ثبت شده | " + recent + " مورد در ۲۴ ساعت اخیر | " + Object.keys(ips).length + " IP متفاوت";
+    if (!list.length) box.appendChild(h("div", { class: "empty", text: "هنوز مهمانی ثبت نشده" }));
+    list.forEach(function (x) { box.appendChild(devRow(x, false)); });
+  }).catch(fail);
+}
+function genPass() {
+  var chars = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  var a = new Uint32Array(10); crypto.getRandomValues(a);
+  var s = ""; for (var i = 0; i < a.length; i++) s += chars[a[i] % chars.length];
+  return s;
+}
+
+function stateOf(u) {
+  var d = daysLeft(u);
+  if (u.disabled) return ["مسدود", "bad", "disabled"];
+  if (u.status === "expired") return ["منقضی", "bad", "expired"];
+  if (u.status === "exhausted") return ["حجم تمام", "warn", "exhausted"];
+  if (d !== null && d <= 3) return ["رو به پایان", "warn", "soon"];
+  return ["فعال", "ok", "active"];
+}
+function matches(u) {
+  var st = stateOf(u)[2];
+  if (S.filter === "active" && st !== "active" && st !== "soon") return false;
+  if (S.filter !== "all" && S.filter !== "active" && S.filter !== st) return false;
+  return !S.q || u.username.toLowerCase().indexOf(S.q) >= 0 || (u.displayName || "").toLowerCase().indexOf(S.q) >= 0;
+}
+
+function renderStats() {
+  var total = S.users.length, active = 0, ended = 0, used = 0;
+  S.users.forEach(function (u) { var st = stateOf(u)[2]; if (st === "active" || st === "soon") active++; else ended++; used += u.usedBytes || 0; });
+  var box = $("stats"); box.textContent = "";
+  [[total, "کاربران"], [active, "فعال"], [ended, "غیرفعال"], [fmt(used), "مصرف کل"]].forEach(function (x) {
+    box.appendChild(h("div", { class: "stat" }, [h("b", { text: String(x[0]) }), h("span", { text: x[1] })]));
   });
 }
-function buildTabs() {
-  var box = $("tabs"); box.textContent = "";
-  TABS.forEach(function (t) {
-    var b = document.createElement("button");
-    b.id = "tab-" + t[0]; b.textContent = t[1];
-    b.onclick = function () { show(t[0]); };
-    box.appendChild(b);
+function renderChips() {
+  var defs = [["all", "همه"], ["active", "فعال"], ["soon", "رو به پایان"], ["expired", "منقضی"], ["exhausted", "حجم تمام"], ["disabled", "مسدود"]];
+  var box = $("chips"); box.textContent = "";
+  defs.forEach(function (d) {
+    var n = S.users.filter(function (u) { var save = S.filter, q = S.q; S.filter = d[0]; S.q = ""; var r = matches(u); S.filter = save; S.q = q; return r; }).length;
+    box.appendChild(h("div", { class: "chip" + (S.filter === d[0] ? " on" : ""), text: d[1] + " " + n, onclick: function () { S.filter = d[0]; renderUsers(); } }));
   });
-  show("users");
-}
-function load() {
-  return api("/api/v1/admin/users").then(function (d) {
-    state = d; renderUsers();
-    $("s-dev").value = d.maxDevices || 0;
-    $("r-now").textContent = d.release ? ("نسخه ثبت‌شده: " + d.release.version + " - " + d.release.url) : "نسخه‌ای ثبت نشده";
-    $("a-now").textContent = d.announcement ? ("اعلان فعلی: " + d.announcement.text) : "اعلانی فعال نیست";
-  });
-}
-function act(btnText, fn, cls) {
-  var b = document.createElement("button");
-  b.textContent = btnText; if (cls) b.className = cls; b.onclick = fn; return b;
-}
-function update(user, patch) {
-  var body = { username: user.username };
-  for (var k in patch) body[k] = patch[k];
-  return api("/api/v1/admin/user", body).then(function () { say("انجام شد"); return load(); }).catch(function (e) { say(e.message); });
 }
 function renderUsers() {
-  var q = $("search").value.trim().toLowerCase();
-  var tbody = $("rows"); tbody.textContent = "";
-  var list = state.users.filter(function (u) { return !q || u.username.toLowerCase().indexOf(q) >= 0; });
+  renderChips();
+  var box = $("list"); box.textContent = "";
+  var list = S.users.filter(matches);
+  if (!list.length) { box.appendChild(h("div", { class: "empty", text: "کاربری پیدا نشد" })); return; }
   list.forEach(function (u) {
-    var tr = document.createElement("tr");
-    var c1 = document.createElement("td");
-    c1.textContent = u.username + (u.displayName ? " (" + u.displayName + ")" : "");
-    var tag = document.createElement("div"); tag.className = u.status === "active" ? "tag ok" : "tag"; tag.textContent = u.status;
-    c1.appendChild(document.createElement("br")); c1.appendChild(tag);
-    var c2 = document.createElement("td"); c2.textContent = gb(u.usedBytes) + " / " + gb(u.quotaBytes) + " GB";
-    var c3 = document.createElement("td"); c3.textContent = u.expiresAt || "-";
-    var c4 = document.createElement("td"); c4.textContent = String(u.devices);
-    var c5 = document.createElement("td");
-    c5.appendChild(act("+روز", function () {
-      var n = Number(prompt("چند روز اضافه شود؟", "30")); if (!n) return;
-      update(u, { expiresAt: addDays(u.expiresAt, n) });
-    }));
-    c5.appendChild(act("+حجم", function () {
-      var n = Number(prompt("چند گیگ اضافه شود؟", "10")); if (!n) return;
-      update(u, { quotaGB: Number(gb(u.quotaBytes)) + n });
-    }));
-    c5.appendChild(act("ریست مصرف", function () { update(u, { resetUsage: true }); }, "alt"));
-    c5.appendChild(act(u.disabled ? "باز کردن" : "مسدود", function () { update(u, { disabled: !u.disabled }); }, "alt"));
-    c5.appendChild(act("رمز", function () {
-      var p = prompt("رمز جدید (حداقل ۸ حرف)"); if (!p) return;
-      update(u, { password: p });
-    }, "alt"));
-    c5.appendChild(act("حذف", function () {
-      if (!confirm("حذف " + u.username + " ؟")) return;
-      api("/api/v1/admin/user/delete", { username: u.username }).then(function () { say("حذف شد"); return load(); }).catch(function (e) { say(e.message); });
-    }, "bad"));
-    tr.appendChild(c1); tr.appendChild(c2); tr.appendChild(c3); tr.appendChild(c4); tr.appendChild(c5);
-    tbody.appendChild(tr);
+    var st = stateOf(u), d = daysLeft(u);
+    var frac = u.quotaBytes > 0 ? Math.min(1, u.usedBytes / u.quotaBytes) : 0;
+    var color = frac >= 0.95 ? "var(--bad)" : frac >= 0.75 ? "var(--warn)" : "var(--pink)";
+    var exp = d === null ? "بدون انقضا" : d < 0 ? "منقضی شد" : d + " روز مانده";
+    var kids = [h("div", { class: "urow" }, [h("div", { class: "name", text: u.username }), h("span", { class: "tag " + st[1], text: st[0] })])];
+    if (u.quotaBytes > 0) kids.push(h("div", { class: "bar" }, [h("i", { style: "width:" + Math.round(frac * 100) + "%;background:" + color })]));
+    else kids.push(h("div", { style: "height:8px" }));
+    kids.push(h("div", { class: "meta" }, [
+      h("span", { text: fmt(u.usedBytes) + (u.quotaBytes > 0 ? " / " + fmt(u.quotaBytes) : " / نامحدود") }),
+      h("span", { text: exp }),
+      h("span", { text: u.devices + " دستگاه" })
+    ]));
+    box.appendChild(h("div", { class: "card user", onclick: function () { openUser(u.username); } }, kids));
   });
-  $("count").textContent = list.length + " کاربر";
+}
+
+function load() {
+  return api("/api/v1/admin/users").then(function (d) {
+    S.users = d.users || []; S.devs = d.userDevices || {}; S.release = d.release; S.ann = d.announcement; S.maxDevices = d.maxDevices || 0;
+    renderStats(); renderUsers(); renderRelease(); renderAnn();
+    $("s-dev").value = S.maxDevices;
+  });
+}
+function patch(u, p, ok) {
+  var body = { username: u.username };
+  for (var k in p) body[k] = p[k];
+  return api("/api/v1/admin/user", body).then(function () { say(ok || "انجام شد"); return load(); }).then(function () { if (document.querySelector(".bg")) openUser(u.username); }).catch(fail);
+}
+
+function closeSheet() { var b = document.querySelector(".bg"); if (b) b.remove(); }
+function sheet(kids) {
+  closeSheet();
+  var bg = h("div", { class: "bg", onclick: function (e) { if (e.target === bg) closeSheet(); } }, [h("div", { class: "sheet" }, kids)]);
+  document.body.appendChild(bg);
+}
+function chipBtn(text, fn, cls) { return h("button", { class: "sm " + (cls || "alt"), text: text, onclick: fn }); }
+
+function openUser(username) {
+  var u = S.users.filter(function (x) { return x.username === username; })[0];
+  if (!u) { closeSheet(); return; }
+  var st = stateOf(u), d = daysLeft(u);
+  var quotaIn = h("input", { type: "number", min: "0", step: "1", value: u.quotaBytes > 0 ? String(Math.round(u.quotaBytes / GIB * 100) / 100) : "0", dir: "ltr" });
+  var passIn = h("input", { placeholder: "رمز جدید (حداقل ۸ حرف)", dir: "ltr" });
+  var devIn = h("input", { type: "number", min: "0", placeholder: S.devs[u.username] !== undefined ? String(S.devs[u.username]) : "پیش‌فرض (" + S.maxDevices + ")", dir: "ltr" });
+  var expIn = h("input", { type: "date", value: u.expiresAt ? u.expiresAt.slice(0, 10) : "", dir: "ltr" });
+  sheet([
+    h("div", { class: "urow" }, [h("h3", { text: u.username, style: "flex:1;word-break:break-all" }), h("span", { class: "tag " + st[1], text: st[0] })]),
+    h("div", { class: "meta" }, [h("span", { text: "مصرف: " + fmt(u.usedBytes) + (u.quotaBytes > 0 ? " از " + fmt(u.quotaBytes) : " (نامحدود)") }), h("span", { text: d === null ? "بدون انقضا" : d < 0 ? "منقضی شد" : d + " روز مانده" })]),
+
+    h("div", { class: "sec" }, [h("label", { text: "تمدید" }), h("div", { class: "btns" }, [
+      chipBtn("+7 روز", function () { patch(u, { expiresAt: addDays(u, 7) }); }),
+      chipBtn("+30 روز", function () { patch(u, { expiresAt: addDays(u, 30) }); }),
+      chipBtn("+90 روز", function () { patch(u, { expiresAt: addDays(u, 90) }); })
+    ]), h("div", { class: "row2" }, [expIn, chipBtn("ثبت تاریخ", function () { patch(u, { expiresAt: expIn.value }); }, "")])]),
+
+    h("div", { class: "sec" }, [h("label", { text: "حجم (گیگابایت، ۰ = نامحدود)" }), h("div", { class: "btns" }, [
+      chipBtn("+10", function () { patch(u, { quotaGB: Math.round(u.quotaBytes / GIB) + 10 }); }),
+      chipBtn("+50", function () { patch(u, { quotaGB: Math.round(u.quotaBytes / GIB) + 50 }); }),
+      chipBtn("ریست مصرف", function () { patch(u, { resetUsage: true }, "مصرف صفر شد"); })
+    ]), h("div", { class: "row2" }, [quotaIn, chipBtn("ثبت حجم", function () { patch(u, { quotaGB: Number(quotaIn.value) || 0 }); }, "")])]),
+
+    h("div", { class: "sec" }, [h("label", { text: "حداکثر دستگاه این کاربر (خالی = پیش‌فرض)" }), h("div", { class: "row2" }, [devIn, chipBtn("ثبت", function () {
+      patch(u, { maxDevices: devIn.value === "" ? null : Number(devIn.value) });
+    }, "")])]),
+
+    h("div", { class: "sec" }, [h("label", { text: "رمز" }), h("div", { class: "row2" }, [passIn, chipBtn("ساخت رمز تصادفی", function () { passIn.value = genPass(); })]),
+      h("div", { class: "btns" }, [chipBtn("ثبت رمز", function () {
+        if (passIn.value.length < 8) { say("رمز حداقل ۸ حرف"); return; }
+        var pw = passIn.value;
+        patch(u, { password: pw }, "رمز عوض شد").then(function () { copy("نام کاربری: " + u.username + NL + "رمز: " + pw); });
+      }, ""), chipBtn("کپی نام کاربری", function () { copy(u.username); })])]),
+
+    h("div", { class: "sec", id: "u-devs" }, [h("label", { text: "دستگاه‌ها و IP" }), h("div", { class: "muted", text: "در حال بارگذاری..." })]),
+
+    h("div", { class: "sec" }, [h("div", { class: "btns" }, [
+      chipBtn(u.disabled ? "باز کردن حساب" : "مسدود کردن", function () { patch(u, { disabled: !u.disabled }); }),
+      chipBtn("حذف حساب", function () {
+        if (!confirm("حساب " + u.username + " برای همیشه حذف شود؟")) return;
+        api("/api/v1/admin/user/delete", { username: u.username }).then(function () { say("حذف شد"); closeSheet(); return load(); }).catch(fail);
+      }, "bad"),
+      chipBtn("بستن", closeSheet)
+    ])])
+  ]);
+  loadUserDevices(u.username);
+}
+
+function loadUserDevices(username) {
+  api("/api/v1/admin/devices?username=" + encodeURIComponent(username)).then(function (d) {
+    var box = $("u-devs"); if (!box) return;
+    box.textContent = "";
+    box.appendChild(h("label", { text: "دستگاه‌ها و IP (" + (d.devices || []).filter(function (x) { return x.live; }).length + " وارد)" }));
+    if (!(d.devices || []).length) box.appendChild(h("div", { class: "muted", text: "هنوز IP ثبت نشده (از ورود بعدی کاربر ثبت می‌شود)" }));
+    (d.devices || []).forEach(function (x) { box.appendChild(devRow(x, true)); });
+  }).catch(function () {});
+}
+
+function openNew() {
+  var f = {
+    user: h("input", { dir: "ltr", autocapitalize: "off" }), pass: h("input", { dir: "ltr", value: genPass() }),
+    quota: h("input", { type: "number", value: "50", dir: "ltr" }), days: h("input", { type: "number", value: "30", dir: "ltr" }),
+    name: h("input"), plan: h("input")
+  };
+  sheet([
+    h("h3", { text: "کاربر جدید" }),
+    h("label", { text: "نام کاربری" }), f.user,
+    h("label", { text: "رمز (حداقل ۸ حرف)" }), h("div", { class: "row2" }, [f.pass, chipBtn("رمز تصادفی", function () { f.pass.value = genPass(); })]),
+    h("div", { class: "row2" }, [h("div", {}, [h("label", { text: "حجم (GB، ۰ = نامحدود)" }), f.quota]), h("div", {}, [h("label", { text: "مدت (روز)" }), f.days])]),
+    h("div", { class: "row2" }, [h("div", {}, [h("label", { text: "نام نمایشی" }), f.name]), h("div", {}, [h("label", { text: "نوع اشتراک" }), f.plan])]),
+    h("div", { class: "btns" }, [h("button", { text: "ساخت کاربر", onclick: function () {
+      var body = { username: f.user.value.trim(), password: f.pass.value, quotaGB: Number(f.quota.value) || 0, days: Number(f.days.value) || 0, displayName: f.name.value.trim(), plan: f.plan.value.trim() };
+      if (!body.username) { say("نام کاربری لازم است"); return; }
+      api("/api/v1/admin/user", body).then(function () { return load(); }).then(function () {
+        var text = "نام کاربری: " + body.username + NL + "رمز: " + body.password;
+        sheet([h("h3", { text: "کاربر ساخته شد ✓" }), h("div", { class: "card", style: "white-space:pre-wrap;direction:rtl;user-select:all", text: text }),
+          h("div", { class: "btns" }, [h("button", { text: "کپی اطلاعات", onclick: function () { copy(text); } }), chipBtn("بستن", closeSheet)])]);
+      }).catch(fail);
+    } }), chipBtn("انصراف", closeSheet)])
+  ]);
+}
+
+function renderRelease() {
+  var r = S.release, box = $("r-cur"); box.textContent = "";
+  if (!r) { box.appendChild(h("div", { class: "muted", text: "هنوز نسخه‌ای ثبت نشده." })); return; }
+  box.appendChild(h("div", { class: "urow" }, [h("b", { text: "نسخه فعلی: " + r.version, style: "flex:1" }), h("span", { class: "tag " + (r.force ? "bad" : "ok"), text: r.force ? "اجباری" : "اختیاری" })]));
+  box.appendChild(h("div", { class: "muted", dir: "ltr", style: "word-break:break-all;margin-top:6px", text: r.url }));
+  if (r.notes) box.appendChild(h("div", { class: "muted", text: r.notes }));
+  if (r.updatedAt) box.appendChild(h("div", { class: "muted", text: "آخرین ثبت: " + new Date(r.updatedAt * 1000).toLocaleString("fa-IR") }));
+  box.appendChild(h("div", { class: "btns" }, [chipBtn(r.force ? "اختیاری کن" : "اجباری کن", function () {
+    api("/api/v1/admin/release", { version: r.version, url: r.url, notes: r.notes || "", force: !r.force }).then(function () { say("انجام شد"); return load(); }).catch(fail);
+  }), chipBtn("کپی لینک", function () { copy(r.url); })]));
+  if (!$("r-ver").value) { $("r-ver").value = r.version; $("r-url").value = r.url; $("r-notes").value = r.notes || ""; $("r-force").checked = r.force !== false; }
+}
+function renderAnn() { $("a-now").textContent = S.ann ? "اعلان فعال: " + S.ann.text : "اعلان فعالی وجود ندارد."; }
+
+function show(tab) {
+  S.tab = tab;
+  ["users", "release", "guests", "ann", "set"].forEach(function (t) { $("p-" + t).hidden = t !== tab; });
+  if (tab === "guests") loadGuests();
+  $("fab").hidden = tab !== "users";
+  var bs = $("tabbar").children; for (var i = 0; i < bs.length; i++) bs[i].className = bs[i].getAttribute("data-t") === tab ? "on" : "";
+}
+function buildTabs() {
+  var box = $("tabbar"); box.textContent = "";
+  [["users", "👥 کاربران"], ["guests", "🕶 مهمان"], ["release", "📦 نسخه"], ["ann", "📣 اعلان"], ["set", "⚙️ تنظیمات"]].forEach(function (t) {
+    box.appendChild(h("button", { "data-t": t[0], text: t[1], onclick: function () { show(t[0]); } }));
+  });
 }
 function enter() {
   secret = $("secret").value.trim();
   if (!secret) return;
   load().then(function () {
-    sessionStorage.setItem("v2g_s", secret);
-    $("login").hidden = true; $("app").hidden = false; buildTabs();
-  }).catch(function (e) { say(e.message); });
+    try { sessionStorage.setItem("s", secret); } catch (e) {}
+    $("login").hidden = true; $("app").hidden = false; $("tabbar").hidden = false; $("out").hidden = false; buildTabs(); show("users");
+  }).catch(fail);
 }
+
 $("go").onclick = enter;
+$("out").onclick = logout;
+$("g-ref").onclick = loadGuests;
 $("secret").onkeydown = function (e) { if (e.key === "Enter") enter(); };
-$("search").oninput = renderUsers;
-$("n-save").onclick = function () {
-  var body = {
-    username: $("n-user").value.trim(), quotaGB: Number($("n-quota").value), days: Number($("n-days").value),
-    displayName: $("n-name").value.trim(), plan: $("n-plan").value.trim()
-  };
-  if ($("n-pass").value) body.password = $("n-pass").value;
-  api("/api/v1/admin/user", body).then(function () { say("ذخیره شد"); return load(); }).catch(function (e) { say(e.message); });
-};
+$("search").oninput = function () { S.q = $("search").value.trim().toLowerCase(); renderUsers(); };
+$("fab").onclick = openNew;
 $("r-save").onclick = function () {
-  api("/api/v1/admin/release", {
-    version: $("r-ver").value.trim(), url: $("r-url").value.trim(), notes: $("r-notes").value.trim(), force: $("r-force").checked
-  }).then(function () { say("نسخه ثبت شد"); return load(); }).catch(function (e) { say(e.message); });
+  api("/api/v1/admin/release", { version: $("r-ver").value.trim(), url: $("r-url").value.trim(), notes: $("r-notes").value.trim(), force: $("r-force").checked })
+    .then(function () { say("نسخه ثبت شد"); return load(); }).catch(fail);
 };
+$("r-test").onclick = function () { var u = $("r-url").value.trim(); if (u.indexOf("https://") !== 0) { say("لینک باید https باشد"); return; } window.open(u, "_blank"); };
 $("a-save").onclick = function () {
-  api("/api/v1/admin/announcement", { text: $("a-text").value, url: $("a-url").value.trim() })
-    .then(function () { say("اعلان فعال شد"); return load(); }).catch(function (e) { say(e.message); });
+  api("/api/v1/admin/announcement", { text: $("a-text").value, url: $("a-url").value.trim() }).then(function () { say("اعلان فعال شد"); return load(); }).catch(fail);
 };
-$("a-clear").onclick = function () {
-  api("/api/v1/admin/announcement", { clear: true }).then(function () { say("اعلان برداشته شد"); return load(); }).catch(function (e) { say(e.message); });
-};
-$("s-save").onclick = function () {
-  api("/api/v1/admin/settings", { maxDevices: Number($("s-dev").value) })
-    .then(function () { say("ذخیره شد"); return load(); }).catch(function (e) { say(e.message); });
-};
+$("a-clear").onclick = function () { api("/api/v1/admin/announcement", { clear: true }).then(function () { say("اعلان برداشته شد"); return load(); }).catch(fail); };
+$("s-save").onclick = function () { api("/api/v1/admin/settings", { maxDevices: Number($("s-dev").value) || 0 }).then(function () { say("ذخیره شد"); return load(); }).catch(fail); };
 if (secret) { $("secret").value = secret; enter(); }
 </script>
 </body>
@@ -813,9 +1077,12 @@ async function adminUsers(request, env, nowMs) {
   const devices = await env.DB.prepare(
     "SELECT username, COUNT(*) AS c FROM sessions WHERE created > ? GROUP BY username",
   )
-    .bind(nowMs - SESSION_TTL * 1000)
+    .bind(nowMs - SESSION_MAX_TTL * 1000)
     .all();
   const counts = new Map((devices.results || []).map((r) => [r.username, r.c]));
+  // Per-account device limits set with maxDevices, shown by the admin page.
+  const limits = await env.DB.prepare("SELECT key, value FROM app_settings WHERE key LIKE 'devices:%'").all();
+  const userDevices = Object.fromEntries((limits.results || []).map((r) => [String(r.key).slice(8), Number(r.value)]));
   const users = (rows.results || []).map((row) => {
     const user = rowToUser(row);
     return {
@@ -829,9 +1096,45 @@ async function adminUsers(request, env, nowMs) {
   return json({
     users,
     maxDevices: Number(await getSetting(env, "max_devices")) || 0,
+    userDevices,
     release: await getRelease(env),
     announcement: await getAnnouncement(env),
   });
+}
+
+/** GET /api/v1/admin/devices?kind=guest or ?username=x: the IPs the app was seen from. */
+async function adminDevices(request, env, url) {
+  const denied = await requireAdmin(request, env);
+  if (denied) return denied;
+  const username = normalizeUsername(url.searchParams.get("username") || "");
+  const view = (r) => ({
+    ip: r.ip, version: r.version, firstSeen: r.first_seen, lastSeen: r.last_seen, hits: r.hits, live: Boolean(r.live),
+  });
+  if (username) {
+    const rows = await env.DB.prepare(
+      "SELECT d.*, (SELECT 1 FROM sessions s WHERE substr(s.token_id, 1, 16) = substr(d.id, 3)) AS live " +
+        "FROM device_log d WHERE d.username = ? ORDER BY d.last_seen DESC LIMIT 50",
+    )
+      .bind(username)
+      .all();
+    return json({ devices: (rows.results || []).map(view) });
+  }
+  const rows = await env.DB.prepare(
+    "SELECT *, 0 AS live FROM device_log WHERE username = '' ORDER BY last_seen DESC LIMIT 300",
+  ).all();
+  return json({ devices: (rows.results || []).map(view) });
+}
+
+/** POST /api/v1/guest/ping: a guest app tells that it runs, so the admin can see guests and their IPs. */
+async function guestPing(request, env, nowMs) {
+  const ip = clientIp(request);
+  if (ip && (await rateHit(env, "guest:" + ip, 3600, nowMs)) > 200) return tooMany();
+  const body = await readJson(request);
+  const id = String(body.id || "");
+  if (!/^[0-9a-f]{32}$/.test(id)) return json({ error: "invalid_id" }, 400);
+  if ((await rateHit(env, "gid:" + id, 3600, nowMs)) > 20) return tooMany();
+  await recordDevice(env, "g:" + id, "", ip, request.headers.get("X-App-Version"), nowMs);
+  return json({ ok: true });
 }
 
 async function adminDeleteUser(request, env) {
@@ -926,6 +1229,8 @@ export default {
     if (path === "/api/v1/admin/settings" && request.method === "POST") return adminSettings(request, env);
     if (path === "/api/v1/admin/users" && request.method === "GET") return adminUsers(request, env, nowMs);
     if (path === "/api/v1/admin/user/delete" && request.method === "POST") return adminDeleteUser(request, env);
+    if (path === "/api/v1/admin/devices" && request.method === "GET") return adminDevices(request, env, url);
+    if (path === "/api/v1/guest/ping" && request.method === "POST") return guestPing(request, env, nowMs);
     if (path === "/api/v1/servers/bad" && request.method === "GET") return badServers(request, env, url, nowMs);
     if (path === "/api/v1/app/latest" && request.method === "GET") {
       const release = await getRelease(env);
@@ -939,6 +1244,11 @@ export default {
         if (await sessionWithoutUser(request, env, nowMs)) return json({ error: "account_removed" }, 403);
         return json({ error: "unauthorized" }, 401);
       }
+      // The IP the account's phone was last seen from (the admin page shows it).
+      const deviceId = await deviceIdOf(request);
+      if (deviceId) await recordDevice(env, deviceId, user.username, clientIp(request), request.headers.get("X-App-Version"), nowMs);
+      // Anti-spam: reports are rare, so a flood of them from one account is cut off.
+      if (path !== "/api/v1/user/account" && (await rateHit(env, "rep:" + user.username, 3600, nowMs)) > 400) return tooMany();
       if (path === "/api/v1/user/account" && request.method === "GET") {
         // The account check is what a connection asks first, so an old app cannot connect either.
         const outdated = await updateGate(request, env);

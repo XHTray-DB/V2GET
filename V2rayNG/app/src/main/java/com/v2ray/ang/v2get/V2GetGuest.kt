@@ -13,6 +13,28 @@ object V2GetGuest {
     private const val KEY_DAY = "V2GET_GUEST_DAY"
     private const val KEY_USED = "V2GET_GUEST_USED"
 
+    private const val KEY_DEVICE = "V2GET_GUEST_DEVICE"
+    private const val KEY_PING = "V2GET_GUEST_PING"
+
+    /** A random id of this phone as a guest (32 hex characters); the panel counts guests by it. */
+    @Synchronized
+    fun deviceId(): String {
+        val saved = MmkvManager.decodeSettingsString(KEY_DEVICE).orEmpty()
+        if (saved.length == 32) return saved
+        val fresh = java.util.UUID.randomUUID().toString().replace("-", "")
+        MmkvManager.encodeSettings(KEY_DEVICE, fresh)
+        return fresh
+    }
+
+    /** True at most once in ten minutes: the guest tells the panel it runs, and the moment is marked. */
+    @Synchronized
+    fun pingDue(): Boolean {
+        val now = System.currentTimeMillis()
+        if (now - MmkvManager.decodeSettingsLong(KEY_PING, 0L) < 10 * 60 * 1000L) return false
+        MmkvManager.encodeSettings(KEY_PING, now)
+        return true
+    }
+
     /** True while guest mode is on and no account is signed in. */
     fun active(): Boolean =
         MmkvManager.decodeSettingsBool(KEY_ENABLED, false) && MmkvManager.decodeSettingsString("V2GET_USER_TOKEN").isNullOrEmpty()

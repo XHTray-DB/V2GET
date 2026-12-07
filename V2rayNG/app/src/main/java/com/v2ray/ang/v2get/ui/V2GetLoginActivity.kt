@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -305,14 +306,23 @@ class V2GetLoginActivity : BaseComponentActivity() {
                 }
             }
             Spacer(Modifier.height(14.dp))
-            Text(
-                "ورود بدون حساب (تا ۱ گیگابایت در روز)",
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                color = V2G.Rose,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().clickable(enabled = !state.loading, role = Role.Button, onClick = onGuest).padding(vertical = 12.dp),
-            )
+            Text("یا", fontSize = 12.sp, color = V2G.Muted, modifier = Modifier.padding(vertical = 2.dp))
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(72.dp)
+                    .shadow(14.dp, RoundedCornerShape(50), ambientColor = V2G.Green, spotColor = V2G.Green)
+                    .clip(RoundedCornerShape(50))
+                    .background(Brush.horizontalGradient(listOf(Color(0xFF34D399), V2G.Green, Color(0xFF059669))))
+                    .clickable(enabled = !state.loading, role = Role.Button, onClick = onGuest),
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("ورود بدون حساب", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Black)
+                    Text("بدون ثبت‌نام • ۱ گیگابایت رایگان در روز", color = Color.White.copy(alpha = 0.92f), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            Spacer(Modifier.height(14.dp))
             SupportCard(
                 title = stringResource(R.string.v2get_login_support),
                 body = stringResource(R.string.v2get_support_tap),

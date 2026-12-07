@@ -141,10 +141,42 @@ object V2GetAuthManager {
         return fresh
     }
 
+    /**
+     * A guest tells the panel that it runs (its random id, its app version; the panel sees the IP), so the admin can
+     * count guests. Best effort, off the calling thread, at most every ten minutes, and never a reason to fail a start.
+     */
+    private fun pingGuestAsync() {
+        if (!apiBase().startsWith("https://", ignoreCase = true) || !V2GetGuest.pingDue()) return
+        Thread({
+            var conn: HttpURLConnection? = null
+            try {
+                conn = (URL("${apiBase()}/api/v1/guest/ping").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty(APP_VERSION_HEADER, BuildConfig.VERSION_NAME)
+                    doOutput = true
+                    connectTimeout = 8_000
+                    readTimeout = 8_000
+                }
+                conn.outputStream.use { it.write("""{"id":"${V2GetGuest.deviceId()}"}""".toByteArray(Charsets.UTF_8)) }
+                conn.responseCode
+            } catch (e: Exception) {
+                LogUtil.w(AppConfig.TAG, "V2GetAuthManager: guest ping failed: ${e.javaClass.simpleName}")
+            } finally {
+                conn?.disconnect()
+            }
+        }, "v2get-guest-ping").start()
+    }
+
     /** GET /api/v1/user/account: the usage figures, checked against the panel. Blocking. */
     fun syncAccount(): SyncResult {
         val session = V2GetSession.load()
-            ?: return if (V2GetGuest.active()) SyncResult.Ok(V2GetGuest.session()) else SyncResult.Unauthorized
+            ?: return if (V2GetGuest.active()) {
+                pingGuestAsync()
+                SyncResult.Ok(V2GetGuest.session())
+            } else {
+                SyncResult.Unauthorized
+            }
         if (!apiBase().startsWith("https://", ignoreCase = true)) return SyncResult.Failed("آدرس سرور HTTPS نیست")
         var conn: HttpURLConnection? = null
         return try {

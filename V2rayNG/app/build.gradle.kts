@@ -162,6 +162,13 @@ android {
     testOptions {
         unitTests.all {
             it.useJUnitPlatform()
+            // Print every failing test with its message and stack in the CI log, so a red build says which test failed and why.
+            it.testLogging {
+                events("failed")
+                exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+                showCauses = true
+                showStackTraces = true
+            }
             // Treat Jupiter discovery warnings as failures: JUnit 4 failed on an invalid @Test
             // method, such as one that returns a value, while Jupiter only warns and skips it.
             // The key is @API(status = EXPERIMENTAL) in JUnit 6; after a JUnit upgrade, check

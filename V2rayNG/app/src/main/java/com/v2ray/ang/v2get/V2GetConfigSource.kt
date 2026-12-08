@@ -221,12 +221,29 @@ object V2GetConfigSource {
     private const val API_URL2 = "https://api.github.com/repos/XHTray-DB/Pattconf/contents/conf2.json?ref=main"
 
     /**
+     * Accounts (signed in) are the paid ones: their servers come from the subscription links listed in `conf-s.js`,
+     * each link downloaded and read. Guests keep `conf.json` and `conf2.json`.
+     */
+    const val PAID_URL = "https://raw.githubusercontent.com/XHTray-DB/Pattconf/main/conf-s.js"
+    private const val PAID_API_URL = "https://api.github.com/repos/XHTray-DB/Pattconf/contents/conf-s.js?ref=main"
+    private const val KEY_CACHE_PAID = "V2GET_PAID_URI_LIST_CACHE"
+    private const val KEY_SOURCE = "V2GET_SOURCE"
+    private val SUB_URL = Regex("""https?://[^\s"'<>,\])]+""")
+
+    private fun isPaid(): Boolean = V2GetSession.load() != null
+    private fun currentSource(): String = if (isPaid()) "paid" else "free"
+
+    /**
      * Downloads the file. The raw host keeps an answer for minutes, and a filtered network may refuse it, so the
      * sources are tried one after the other and the first answer that holds a usable link wins: the raw file with a
      * query that never repeats (the cache cannot answer it), the same through the running tunnel's local proxy when
      * one is up, then the GitHub API. Blocking.
      */
-    private fun download(configUrl: String = CONFIG_URL, apiUrl: String = API_URL): String {
+    private fun download(
+        configUrl: String = CONFIG_URL,
+        apiUrl: String = API_URL,
+        accept: (String) -> Boolean = { extractLinks(it).isNotEmpty() || isEmptied(it) },
+    ): String {
         val stamp = System.currentTimeMillis()
         val headers = """{"Cache-Control":"no-cache, no-store","Pragma":"no-cache"}"""
         val port = SettingsManager.getHttpPort()
@@ -249,7 +266,7 @@ object V2GetConfigSource {
             }
             try {
                 val text = HttpUtil.getUrlContentWithUserAgent(request)
-                if (extractLinks(text).isNotEmpty() || isEmptied(text)) return text
+                if (accept(text)) return text
                 failures += "$way: no usable link"
             } catch (e: Exception) {
                 failures += "$way: ${e.javaClass.simpleName}: ${e.message.orEmpty().take(80)}"
@@ -282,6 +299,56 @@ object V2GetConfigSource {
         return extractLinks(MmkvManager.decodeSettingsString(KEY_CACHE_LIST).orEmpty())
     }
 
+    /** The text of a subscription: base64 is decoded, plain text is kept. */
+    private fun subscriptionText(raw: String): String {
+        val text = raw.trim()
+        if (extractLinks(text).isNotEmpty()) return text
+        return try {
+            String(java.util.Base64.getMimeDecoder().decode(text.replace('-', '+').replace('_', '/')), Charsets.UTF_8)
+        } catch (e: Exception) {
+            text
+        }
+    }
+
+    /** One subscription link: its text, straight and then through the running tunnel's proxy; null when neither answers. */
+    private fun fetchSubscription(url: String): String? {
+        val port = SettingsManager.getHttpPort()
+        val username = SettingsManager.getSocksUsername()
+        val password = SettingsManager.getSocksPassword()
+        val requests = listOf(
+            UrlContentRequest(url, timeout = 15_000),
+            UrlContentRequest(url, timeout = 15_000, httpPort = port, proxyUsername = username, proxyPassword = password),
+        )
+        for (request in requests) {
+            try {
+                val links = extractLinks(subscriptionText(HttpUtil.getUrlContentWithUserAgent(request)))
+                if (links.isNotEmpty()) return links.joinToString("\n")
+            } catch (e: Exception) {
+                LogUtil.w(AppConfig.TAG, "V2GetConfigSource: subscription not read: ${e.javaClass.simpleName}")
+            }
+        }
+        return null
+    }
+
+    /**
+     * The servers of a paid account: `conf-s.js` is read for subscription links (any text holding http(s) links works:
+     * a list, a script, one link a line), each one downloaded, and every server link inside them kept once. When
+     * nothing can be had the links of the last good download serve; the free servers are never a stand-in.
+     */
+    private fun paidUris(): Pair<List<String>, String?> {
+        return try {
+            val subs = SUB_URL.findAll(download(PAID_URL, PAID_API_URL) { SUB_URL.containsMatchIn(it) }).map { it.value }.distinct().toList()
+            val links = subs.mapNotNull { fetchSubscription(it) }.flatMap { it.split("\n") }.distinct()
+            if (links.isEmpty()) throw IllegalStateException("no server in the subscriptions")
+            MmkvManager.encodeSettings(KEY_CACHE_PAID, links.joinToString("\n"))
+            links to null
+        } catch (e: Exception) {
+            LogUtil.w(AppConfig.TAG, "V2GetConfigSource: paid list not downloaded: ${e.message.orEmpty()}")
+            val cached = extractLinks(MmkvManager.decodeSettingsString(KEY_CACHE_PAID).orEmpty())
+            cached to if (cached.isEmpty()) "${e.javaClass.simpleName}: ${e.message.orEmpty()}" else null
+        }
+    }
+
     /**
      * The links of `conf2.json`, the file the repository's action builds. It is a help and never a requirement: when
      * it cannot be downloaded the links of its last good download are used, and when there are none, there are none.
@@ -306,6 +373,7 @@ object V2GetConfigSource {
      * @return null on success, otherwise the exact reason, in text fit to show.
      */
     fun refreshProfile(): String? {
+        if (isPaid()) return refreshPaid()
         var uris: List<String> = emptyList()
         var downloadError: String? = null
         try {
@@ -360,6 +428,7 @@ object V2GetConfigSource {
             MmkvManager.encodeSettings(KEY_SELECTED, selected)
             MmkvManager.setSelectServer(selected)
             if (downloadError == null) MmkvManager.encodeSettings(KEY_CACHE_LIST, primaryUris.joinToString("\n"))
+            MmkvManager.encodeSettings(KEY_SOURCE, "free")
             // A new list: what was learned about the old one is dropped, every server is measured again.
             V2GetHealth.clear()
             null
@@ -369,11 +438,45 @@ object V2GetConfigSource {
         }
     }
 
+    /** The paid account's servers: from the subscriptions of `conf-s.js`, built like the others. */
+    private fun refreshPaid(): String? {
+        val (uris, error) = paidUris()
+        if (uris.isEmpty()) return "دریافت سرورهای اشتراک ناموفق بود: ${error.orEmpty()}"
+        val built = LinkedHashMap<String, Pair<V2GetServer, ProfileItem>>()
+        uris.forEachIndexed { index, uri ->
+            try {
+                parseLink(uri)?.let { profile -> describe(uri, index, profile).let { built.putIfAbsent(it.guid, it to profile) } }
+            } catch (e: Exception) {
+                LogUtil.w(AppConfig.TAG, "V2GetConfigSource: paid link ${index + 1} not readable")
+            }
+        }
+        if (built.isEmpty()) return "هیچ سرور معتبری در اشتراک نبود."
+        return try {
+            val stale = loadServers().map { it.guid }.filter { it !in built }
+            built.values.forEach { (server, profile) -> MmkvManager.encodeServerConfig(server.guid, profile) }
+            stale.forEach { MmkvManager.tryRemoveServer(it) }
+            MmkvManager.encodeSettings(KEY_SERVERS, encodeServers(built.values.map { it.first }))
+            saveCountries(loadCountries().filterKeys { it in built })
+            val chosen = MmkvManager.decodeSettingsString(KEY_SELECTED)
+            val selected = if (chosen != null && chosen in built) chosen else built.keys.first()
+            MmkvManager.encodeSettings(KEY_SELECTED, selected)
+            MmkvManager.setSelectServer(selected)
+            MmkvManager.encodeSettings(KEY_SOURCE, "paid")
+            V2GetHealth.clear()
+            null
+        } catch (e: Exception) {
+            "ذخیرهٔ سرورها ناموفق بود: ${e.javaClass.simpleName}: ${e.message.orEmpty()}"
+        }
+    }
+
     /**
      * The subscription is downloaded only when there is nothing to connect to: no stored server, or every one is bad.
      * Otherwise the stored servers are used as they are.
      */
-    fun needsRefresh(): Boolean = V2GetHealth.noHealthyLeft(loadServers().map { it.guid })
+    fun needsRefresh(): Boolean =
+        V2GetHealth.noHealthyLeft(loadServers().map { it.guid }) ||
+            // Signing in (or out) changes where the servers come from.
+            (MmkvManager.decodeSettingsString(KEY_SOURCE).orEmpty().ifEmpty { "free" }) != currentSource()
 
     /** [refreshProfile] only when [needsRefresh]; null (success) when the stored servers are kept. */
     fun refreshIfNeeded(): String? = if (needsRefresh()) refreshProfile() else null
@@ -385,6 +488,8 @@ object V2GetConfigSource {
         MmkvManager.encodeSettings(KEY_SELECTED, "")
         MmkvManager.encodeSettings(KEY_CACHE_LIST, "")
         MmkvManager.encodeSettings(KEY_CACHE_LIST2, "")
+        MmkvManager.encodeSettings(KEY_CACHE_PAID, "")
+        MmkvManager.encodeSettings(KEY_SOURCE, "")
         MmkvManager.encodeSettings(KEY_COUNTRIES, "")
         V2GetHealth.clear()
     }

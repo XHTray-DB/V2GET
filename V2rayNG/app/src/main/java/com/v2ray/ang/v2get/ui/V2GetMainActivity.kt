@@ -224,14 +224,14 @@ class V2GetMainActivity : HelperBaseComponentActivity() {
         // The design is written right to left, and the screens are Persian-only.
         // The connection page covers the screen while a connection is made, and stays a moment at 100% once it is up.
         var connectingPage by remember { mutableStateOf(false) }
-        LaunchedEffect(state.connection) {
+        LaunchedEffect(state.connection, state.verifying, state.switching) {
             when (state.connection) {
                 V2GetConnection.Connecting -> connectingPage = true
-                V2GetConnection.Connected -> {
+                V2GetConnection.Connected -> if (!state.verifying) {
                     if (connectingPage) kotlinx.coroutines.delay(900)
                     connectingPage = false
                 }
-                else -> connectingPage = false
+                else -> if (!state.switching) connectingPage = false
             }
         }
         V2GetThemeHost {
@@ -297,7 +297,7 @@ class V2GetMainActivity : HelperBaseComponentActivity() {
                 }
             }
             if (connectingPage) {
-                ConnectingOverlay(state.connection, state.phase) {
+                ConnectingOverlay(state.connection, state.phase, state.verifying) {
                     // Once connected the page only closes; before that the X cancels the connection.
                     if (state.connection == V2GetConnection.Connected) connectingPage = false else toggleConnection()
                 }
@@ -387,10 +387,11 @@ class V2GetMainActivity : HelperBaseComponentActivity() {
     /** The running tunnel carries nothing, or is very slow: another server takes over, with a message. */
     private fun handleTunnelSwitch(reason: String) {
         lifecycleScope.launch {
-            val current = viewModel.uiState.value.selectedGuid ?: return@launch
+            val current = viewModel.uiState.value.selectedGuid ?: run { viewModel.endSwitching(); return@launch }
             val dead = reason == "dead"
             val next = viewModel.switchTarget(current, dead)
             if (next == null) {
+                viewModel.endSwitching()
                 if (dead) toast("از این اتصال ترافیکی عبور نمی‌کند و سرور سالم دیگری پیدا نشد")
                 return@launch
             }

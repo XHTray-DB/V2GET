@@ -62,6 +62,10 @@ data class V2GetUiState(
     val guestLimitHit: Boolean = false,
     /** The tunnel carries no traffic or is very slow: the screen switches server. [switchSeq] counts the requests. */
     val switchSeq: Int = 0,
+    /** The first check of a new connection (traffic and speed through the tunnel) is running: the connect page stays. */
+    val verifying: Boolean = false,
+    /** The app is changing server by itself: the connect page stays up meanwhile. */
+    val switching: Boolean = false,
     val switchReason: String = "",
     /** A short message for the person, shown once as a toast. */
     val info: String? = null,
@@ -258,7 +262,7 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
             _uiState.update { it.copy(notice = notice) }
             return false
         }
-        _uiState.update { it.copy(connection = V2GetConnection.Connecting, guestLimitHit = false) }
+        _uiState.update { it.copy(connection = V2GetConnection.Connecting, guestLimitHit = false, switching = false) }
         armStartGrace()
         return true
     }
@@ -339,7 +343,7 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
         if (runServerTest(listOf(guid), onlyTcp = true, budgetMs = TCP_BUDGET_MS) == false) return
         val tcp = readDelays(listOf(guid))[guid] ?: 0L
         if (tcp > 0L) V2GetHealth.markGood(guid, tcp, -1L) else if (tcp < 0L && server.family !in TCP_UNTESTABLE) ok = false
-        if (ok && !isWeakDevice()) {
+        if (ok) {
             _uiState.update { it.copy(phase = V2GetPhase.RealPing) }
             dataSource.clearAllTestDelayResults(listOf(guid))
             if (runServerTest(listOf(guid), onlyTcp = false, budgetMs = REAL_BUDGET_MS) == false) return
@@ -365,40 +369,55 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
      */
     private fun startTunnelWatch() {
         if (watchJob?.isActive == true) return
+        // The connect page stays up until the first check is done.
+        _uiState.update { it.copy(verifying = true) }
         watchJob = viewModelScope.launch {
-            delay(WATCH_FIRST_DELAY_MS)
             var fails = 0
-            var speedDone = false
-            while (_uiState.value.connection == V2GetConnection.Connected) {
-                val guid = _uiState.value.selectedGuid
-                if (V2GetProbe.reachable()) {
-                    fails = 0
-                    if (!speedDone && guid != null) {
-                        speedDone = true
-                        val mbps = V2GetProbe.speedMbps()
-                        if (mbps != null) {
-                            V2GetHealth.markSpeed(guid, mbps)
-                            if (mbps < SLOW_MBPS && switchBudget > 0 && betterAlternative(guid) != null) {
-                                requestSwitch("slow")
-                                return@launch
-                            }
+            try {
+                delay(VERIFY_SETTLE_MS)
+                // The first check decides: a tunnel that passes no traffic, or cannot download even a little, is dropped
+                // at once; the speed is measured and kept, and a very slow server is replaced when a better one is known.
+                var guid = _uiState.value.selectedGuid
+                if (!V2GetProbe.reachable(5_000)) {
+                    guid?.let { V2GetHealth.markBad(it) }
+                    requestSwitch("dead")
+                    return@launch
+                }
+                val mbps = V2GetProbe.speedMbps()
+                if (mbps == null) {
+                    guid?.let { V2GetHealth.markBad(it) }
+                    requestSwitch("dead")
+                    return@launch
+                }
+                guid?.let { V2GetHealth.markSpeed(it, mbps) }
+                if (mbps < SLOW_MBPS && switchBudget > 0 && guid != null && betterAlternative(guid) != null) {
+                    requestSwitch("slow")
+                    return@launch
+                }
+                _uiState.update { it.copy(verifying = false) }
+                while (_uiState.value.connection == V2GetConnection.Connected) {
+                    delay(if (fails > 0) 3_000L else WATCH_INTERVAL_MS)
+                    if (_uiState.value.connection != V2GetConnection.Connected) break
+                    guid = _uiState.value.selectedGuid
+                    if (V2GetProbe.reachable()) {
+                        fails = 0
+                    } else {
+                        fails++
+                        if (fails >= 2 && guid != null) {
+                            V2GetHealth.markBad(guid)
+                            requestSwitch("dead")
+                            return@launch
                         }
                     }
-                } else {
-                    fails++
-                    if (fails >= 2 && guid != null) {
-                        V2GetHealth.markBad(guid)
-                        requestSwitch("dead")
-                        return@launch
-                    }
                 }
-                delay(if (fails > 0) 3_000L else WATCH_INTERVAL_MS)
+            } finally {
+                _uiState.update { it.copy(verifying = false) }
             }
         }
     }
 
     private fun requestSwitch(reason: String) {
-        _uiState.update { it.copy(switchSeq = it.switchSeq + 1, switchReason = reason) }
+        _uiState.update { it.copy(switchSeq = it.switchSeq + 1, switchReason = reason, switching = true) }
     }
 
     /** A healthy server clearly better than [current] by the score (delay and speed), or null. */
@@ -424,6 +443,11 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
     /** The person pressed connect: the app may change the server by itself again. */
     fun resetSwitchBudget() {
         switchBudget = SWITCH_MAX
+    }
+
+    /** The switch found no other server: the connect page may close. */
+    fun endSwitching() {
+        _uiState.update { it.copy(switching = false) }
     }
 
     fun infoShown() {
@@ -476,9 +500,22 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
             val lastTcp = readDelays(listOf(last))[last] ?: 0L
             if (lastTcp > 0L) {
                 V2GetHealth.markMany(mapOf(last to lastTcp), emptyList())
-                selectServer(last)
-                alternatives = guids.filter { it != last }
-                return true
+                // TCP alone proves little: the real test has to answer too before the server is taken without a search.
+                _uiState.update { it.copy(phase = V2GetPhase.RealPing) }
+                dataSource.clearAllTestDelayResults(listOf(last))
+                if (runServerTest(listOf(last), onlyTcp = false, budgetMs = REAL_BUDGET_MS) == false) return false
+                val lastReal = readDelays(listOf(last))[last] ?: 0L
+                if (lastReal > 0L) {
+                    V2GetHealth.markGood(last, lastTcp, lastReal)
+                    selectServer(last)
+                    alternatives = guids.filter { it != last }
+                    return true
+                }
+                if (lastReal < 0L) {
+                    V2GetHealth.markBad(last)
+                    V2GetSettings.setLastGood("")
+                }
+                _uiState.update { it.copy(phase = V2GetPhase.Tcping) }
             } else if (lastTcp < 0L && family !in TCP_UNTESTABLE) {
                 // It answered "no": set aside. A test that did not finish (0) proves nothing and sets nothing aside.
                 V2GetHealth.markBad(last)
@@ -506,15 +543,9 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
         }
         val alive = rest.filter { it.guid !in V2GetHealth.bad() }
         if (alive.isEmpty()) return true
-        if (isWeakDevice()) {
-            bestServer(alive, tcp, V2GetHealth.scores(V2GetHealth.realDelays()))?.let { selectServer(it) }
-            alternatives = alive.map { it.guid }
-            return true
-        }
-
         // Real test: the delay through the server is the measure of its speed too; the lowest one is chosen.
         val real = HashMap<String, Long>(V2GetHealth.realDelays())
-        val order = realTestOrder(alive, tcp).filter { it !in real }.take(REAL_TEST_MAX)
+        val order = realTestOrder(alive, tcp).filter { it !in real }.take(if (isWeakDevice()) 2 else REAL_TEST_MAX)
         _uiState.update { it.copy(phase = V2GetPhase.RealPing) }
         for (batch in order.chunked(REAL_BATCH_SIZE)) {
             dataSource.clearAllTestDelayResults(batch)
@@ -652,8 +683,8 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
         /** The background tests wait this long after the connection is up, and test at most this many servers. */
         private const val BACKGROUND_TEST_DELAY_MS = 20_000L
         private const val BACKGROUND_TEST_MAX = 5
-        private const val SWITCH_MAX = 4
-        private const val WATCH_FIRST_DELAY_MS = 3_000L
+        private const val SWITCH_MAX = 6
+        private const val VERIFY_SETTLE_MS = 1_000L
         private const val WATCH_INTERVAL_MS = 30_000L
 
         /** A measured download speed under this (megabits per second) counts as slow. */

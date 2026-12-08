@@ -28,11 +28,11 @@ object V2GetProbe {
     }
 
     /** True when a request through the tunnel is answered. */
-    suspend fun reachable(): Boolean = withContext(Dispatchers.IO) {
+    suspend fun reachable(timeoutMs: Int = 6_000): Boolean = withContext(Dispatchers.IO) {
         for (url in REACH_URLS) {
             var conn: HttpURLConnection? = null
             try {
-                conn = open(url, 6_000)
+                conn = open(url, timeoutMs)
                 val code = conn.responseCode
                 if (code == 204 || code == 200) return@withContext true
             } catch (e: Exception) {

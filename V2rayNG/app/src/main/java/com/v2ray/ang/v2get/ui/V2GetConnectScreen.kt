@@ -100,9 +100,9 @@ fun DailyUsageBar(session: V2GetSession?, modifier: Modifier = Modifier) {
  * The percentage follows the real steps: servers tested, fastest path found, tunnel started, connected.
  */
 @Composable
-fun ConnectingOverlay(connection: V2GetConnection, phase: V2GetPhase, onClose: () -> Unit) {
+fun ConnectingOverlay(connection: V2GetConnection, phase: V2GetPhase, verifying: Boolean, onClose: () -> Unit) {
     BackHandler(onBack = onClose)
-    val connected = connection == V2GetConnection.Connected
+    val connected = connection == V2GetConnection.Connected && !verifying
     val infinite = rememberInfiniteTransition(label = "connecting")
     val spin by infinite.animateFloat(0f, 360f, infiniteRepeatable(tween(2600, easing = LinearEasing)), label = "spin")
     val pulse by infinite.animateFloat(0.92f, 1.08f, infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "pulse")
@@ -110,6 +110,7 @@ fun ConnectingOverlay(connection: V2GetConnection, phase: V2GetPhase, onClose: (
 
     val base = when {
         connected -> 1f
+        connection == V2GetConnection.Connected -> 0.9f
         phase == V2GetPhase.Tcping -> 0.2f
         phase == V2GetPhase.RealPing -> 0.5f
         else -> 0.8f
@@ -117,6 +118,7 @@ fun ConnectingOverlay(connection: V2GetConnection, phase: V2GetPhase, onClose: (
     val progress by animateFloatAsState((if (connected) base else (base + creep).coerceAtMost(0.97f)), tween(800), label = "progress")
     val label = when {
         connected -> "متصل شدید ✓"
+        connection == V2GetConnection.Connected -> "در حال تست عبور ترافیک و سرعت…"
         phase == V2GetPhase.Tcping -> "در حال بررسی سرورها…"
         phase == V2GetPhase.RealPing -> "در حال یافتن سریع‌ترین مسیر…"
         else -> "در حال برقراری اتصال امن…"

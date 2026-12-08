@@ -336,14 +336,14 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
         _uiState.update { it.copy(phase = V2GetPhase.Tcping) }
         dataSource.clearAllTestDelayResults(listOf(guid))
         if (runServerTest(listOf(guid), onlyTcp = true, budgetMs = TCP_BUDGET_MS) == false) return
-        val tcp = readDelays(listOf(guid))[guid] ?: -1L
-        if (tcp > 0L) V2GetHealth.markGood(guid, tcp, -1L) else if (server.family !in TCP_UNTESTABLE) ok = false
+        val tcp = readDelays(listOf(guid))[guid] ?: 0L
+        if (tcp > 0L) V2GetHealth.markGood(guid, tcp, -1L) else if (tcp < 0L && server.family !in TCP_UNTESTABLE) ok = false
         if (ok && !isWeakDevice()) {
             _uiState.update { it.copy(phase = V2GetPhase.RealPing) }
             dataSource.clearAllTestDelayResults(listOf(guid))
             if (runServerTest(listOf(guid), onlyTcp = false, budgetMs = REAL_BUDGET_MS) == false) return
-            val real = readDelays(listOf(guid))[guid] ?: -1L
-            if (real > 0L) V2GetHealth.markGood(guid, tcp, real) else ok = false
+            val real = readDelays(listOf(guid))[guid] ?: 0L
+            if (real > 0L) V2GetHealth.markGood(guid, tcp, real) else if (real < 0L) ok = false
         }
         if (!ok) {
             V2GetHealth.markBad(guid)
@@ -472,11 +472,14 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
         V2GetSettings.lastGood()?.takeIf { it in guids }?.let { last ->
             if (runServerTest(listOf(last), onlyTcp = true, budgetMs = LAST_GOOD_BUDGET_MS) == false) return false
             val family = servers.first { it.guid == last }.family
-            if ((readDelays(listOf(last))[last] ?: -1L) > 0L) {
+            val lastTcp = readDelays(listOf(last))[last] ?: 0L
+            if (lastTcp > 0L) {
+                V2GetHealth.markMany(mapOf(last to lastTcp), emptyList())
                 selectServer(last)
                 alternatives = guids.filter { it != last }
                 return true
-            } else if (family !in TCP_UNTESTABLE) {
+            } else if (lastTcp < 0L && family !in TCP_UNTESTABLE) {
+                // It answered "no": set aside. A test that did not finish (0) proves nothing and sets nothing aside.
                 V2GetHealth.markBad(last)
                 V2GetSettings.setLastGood("")
             }
@@ -484,17 +487,21 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
 
         val rest = servers.filter { it.guid !in V2GetHealth.bad() }
         val tcp = HashMap<String, Long>()
-        val toTest = rest.filter { V2GetHealth.fresh(it.guid) == null }.map { it.guid }
-        rest.forEach { s -> V2GetHealth.fresh(s.guid)?.let { tcp[s.guid] = it.tcp } }
+        val cached = V2GetHealth.freshMap()
+        val toTest = rest.filter { it.guid !in cached }.map { it.guid }
+        rest.forEach { s ->
+            cached[s.guid]?.let { tcp[s.guid] = it.tcp.takeIf { t -> t > 0L } ?: it.real.takeIf { r -> r > 0L } ?: it.tcp }
+        }
         if (toTest.isNotEmpty()) {
             if (runServerTest(toTest, onlyTcp = true, budgetMs = TCP_BUDGET_MS) == false) return false
             val measured = readDelays(toTest)
             tcp.putAll(measured)
-            rest.filter { it.guid in measured }.forEach { s ->
-                val t = measured.getValue(s.guid)
-                if (t > 0L) V2GetHealth.markGood(s.guid, t, -1L)
-                else if (s.family !in TCP_UNTESTABLE) V2GetHealth.markBad(s.guid)
-            }
+            // 0: the test had not finished when the budget ran out, which says nothing; below 0: it failed.
+            val family = rest.associate { it.guid to it.family }
+            V2GetHealth.markMany(
+                good = measured.filterValues { it > 0L },
+                bad = measured.filter { (g, t) -> t < 0L && family[g] !in TCP_UNTESTABLE }.keys,
+            )
         }
         val alive = rest.filter { it.guid !in V2GetHealth.bad() }
         if (alive.isEmpty()) return true
@@ -514,7 +521,7 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
             val got = readDelays(batch)
             got.forEach { (g, d) ->
                 if (d > 0L) { real[g] = d; V2GetHealth.markGood(g, tcp[g] ?: -1L, d) }
-                else V2GetHealth.markBad(g)
+                else if (d < 0L) V2GetHealth.markBad(g)
             }
             if (real.size >= REAL_ENOUGH) break
         }

@@ -39,15 +39,50 @@ object V2GetHealth {
         MmkvManager.encodeSettings(KEY_OK, json.toString())
     }
 
-    fun bad(): Set<String> = try {
-        JsonParser.parseString(MmkvManager.decodeSettingsString(KEY_BAD).orEmpty().ifEmpty { "[]" })
-            .asJsonArray.map { it.asString }.toSet()
+    /** A server marked bad is set aside for this long, then it is tried again (a failure may have been the network's). */
+    private const val BAD_TTL_MS = 3 * 60 * 60 * 1000L
+
+    private fun loadBad(): Map<String, Long> = try {
+        val element = JsonParser.parseString(MmkvManager.decodeSettingsString(KEY_BAD).orEmpty().ifEmpty { "{}" })
+        val limit = System.currentTimeMillis() - BAD_TTL_MS
+        val all = if (element.isJsonArray) {
+            // The first format was a plain list: its servers count from now.
+            element.asJsonArray.associate { it.asString to System.currentTimeMillis() }
+        } else {
+            element.asJsonObject.entrySet().associate { it.key to it.value.asLong }
+        }
+        all.filterValues { it > limit }
     } catch (e: Exception) {
-        emptySet()
+        emptyMap()
     }
 
-    private fun saveBad(set: Set<String>) {
-        MmkvManager.encodeSettings(KEY_BAD, JsonArray().apply { set.forEach { add(it) } }.toString())
+    private fun saveBad(map: Map<String, Long>) {
+        val json = JsonObject()
+        map.forEach { (g, ts) -> json.addProperty(g, ts) }
+        MmkvManager.encodeSettings(KEY_BAD, json.toString())
+    }
+
+    fun bad(): Set<String> = loadBad().keys
+
+    private fun unbad(guid: String) {
+        val map = loadBad()
+        if (guid in map) saveBad(map - guid)
+    }
+
+    /** Every healthy server with a fresh measurement, read at once. */
+    fun freshMap(): Map<String, Entry> {
+        val badSet = bad()
+        return loadOk().filter { it.value.fresh && it.key !in badSet }
+    }
+
+    /** Many results at once (one write): [good] maps a guid to its TCP time, [bad] are set aside. */
+    fun markMany(good: Map<String, Long>, bad: Collection<String>) {
+        val now = System.currentTimeMillis()
+        val ok = loadOk().toMutableMap()
+        good.forEach { (g, tcp) -> ok[g] = Entry(tcp, ok[g]?.real ?: -1L, now, ok[g]?.mbps ?: 0.0) }
+        bad.forEach { ok.remove(it) }
+        saveOk(ok)
+        saveBad(loadBad().filterKeys { it !in good } + bad.associateWith { now })
     }
 
     /** The entry of a healthy server (null when unknown, bad, or stale). */
@@ -63,14 +98,14 @@ object V2GetHealth {
     fun markGood(guid: String, tcp: Long, real: Long) {
         val old = loadOk()[guid]
         saveOk(loadOk() + (guid to Entry(if (tcp > 0) tcp else old?.tcp ?: -1L, if (real > 0) real else -1L, System.currentTimeMillis(), old?.mbps ?: 0.0)))
-        if (guid in bad()) saveBad(bad() - guid)
+        unbad(guid)
     }
 
     /** The download speed measured through this server (megabits per second). */
     fun markSpeed(guid: String, mbps: Double) {
         val old = loadOk()[guid]
         saveOk(loadOk() + (guid to Entry(old?.tcp ?: -1L, old?.real ?: -1L, System.currentTimeMillis(), mbps)))
-        if (guid in bad()) saveBad(bad() - guid)
+        unbad(guid)
     }
 
     /**
@@ -88,7 +123,7 @@ object V2GetHealth {
 
     fun markBad(guid: String) {
         if (guid.isEmpty()) return
-        saveBad(bad() + guid)
+        saveBad(loadBad() + (guid to System.currentTimeMillis()))
         saveOk(loadOk() - guid)
     }
 

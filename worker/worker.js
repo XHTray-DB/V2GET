@@ -333,6 +333,24 @@ async function updateGate(request, env) {
   );
 }
 
+/**
+ * The announcement every app shows: the one the admin wrote, else a notice that a newer app version is out (so
+ * guests and accounts learn of a release that is not forced). Its id is the release time, so a new release shows again.
+ */
+async function announcementFor(request, env) {
+  const own = await getAnnouncement(env);
+  if (own) return own;
+  const release = await getRelease(env);
+  const latest = release && parseVersion(release.version);
+  const current = parseVersion(request.headers.get("X-App-Version"));
+  if (!latest || !current || compareVersions(current, latest) >= 0) return null;
+  return {
+    id: release.updatedAt || 1,
+    text: "نسخه جدید " + release.version + " منتشر شد." + (release.notes ? " " + release.notes : "") + " برای دانلود بزنید.",
+    url: release.url,
+  };
+}
+
 async function adminRelease(request, env, nowMs) {
   const denied = await requireAdmin(request, env);
   if (denied) return denied;
@@ -1132,9 +1150,12 @@ async function guestPing(request, env, nowMs) {
   const body = await readJson(request);
   const id = String(body.id || "");
   if (!/^[0-9a-f]{32}$/.test(id)) return json({ error: "invalid_id" }, 400);
-  if ((await rateHit(env, "gid:" + id, 3600, nowMs)) > 20) return tooMany();
+  if ((await rateHit(env, "gid:" + id, 3600, nowMs)) > 120) return tooMany();
   await recordDevice(env, "g:" + id, "", ip, request.headers.get("X-App-Version"), nowMs);
-  return json({ ok: true });
+  // A forced release stops an old app here too (426); else the announcement (or the notice of a new version) goes back.
+  const outdated = await updateGate(request, env);
+  if (outdated) return outdated;
+  return json({ ok: true, announcement: await announcementFor(request, env) });
 }
 
 async function adminDeleteUser(request, env) {
@@ -1256,7 +1277,7 @@ export default {
         return json({
           server_time: Math.floor(nowMs / 1000),
           user: userView(user, nowMs),
-          announcement: await getAnnouncement(env),
+          announcement: await announcementFor(request, env),
         });
       }
       if (path === "/api/v1/user/server-report" && request.method === "POST") return serverReport(request, env, user, nowMs);

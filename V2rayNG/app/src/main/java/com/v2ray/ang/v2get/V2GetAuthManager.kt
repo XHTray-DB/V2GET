@@ -142,41 +142,46 @@ object V2GetAuthManager {
     }
 
     /**
-     * A guest tells the panel that it runs (its random id, its app version; the panel sees the IP), so the admin can
-     * count guests. Best effort, off the calling thread, at most every ten minutes, and never a reason to fail a start.
+     * A guest tells the panel that it runs (its random id and app version; the panel sees the IP) and gets back what
+     * an account gets from its check: an update the app must make (426), and the announcement, which is also the notice
+     * that a newer version is out. A phone that is offline stays a working guest.
      */
-    private fun pingGuestAsync() {
-        if (!apiBase().startsWith("https://", ignoreCase = true) || !V2GetGuest.pingDue()) return
-        Thread({
-            var conn: HttpURLConnection? = null
-            try {
-                conn = (URL("${apiBase()}/api/v1/guest/ping").openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    setRequestProperty("Content-Type", "application/json")
-                    setRequestProperty(APP_VERSION_HEADER, BuildConfig.VERSION_NAME)
-                    doOutput = true
-                    connectTimeout = 8_000
-                    readTimeout = 8_000
-                }
-                conn.outputStream.use { it.write("""{"id":"${V2GetGuest.deviceId()}"}""".toByteArray(Charsets.UTF_8)) }
-                conn.responseCode
-            } catch (e: Exception) {
-                LogUtil.w(AppConfig.TAG, "V2GetAuthManager: guest ping failed: ${e.javaClass.simpleName}")
-            } finally {
-                conn?.disconnect()
+    private fun guestSync(): SyncResult {
+        val guest = SyncResult.Ok(V2GetGuest.session())
+        if (!apiBase().startsWith("https://", ignoreCase = true)) return guest
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL("${apiBase()}/api/v1/guest/ping").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty(APP_VERSION_HEADER, BuildConfig.VERSION_NAME)
+                doOutput = true
+                connectTimeout = 6_000
+                readTimeout = 6_000
             }
-        }, "v2get-guest-ping").start()
+            conn.outputStream.use { it.write("""{"id":"${V2GetGuest.deviceId()}"}""".toByteArray(Charsets.UTF_8)) }
+            val code = conn.responseCode
+            if (code == HTTP_UPGRADE_REQUIRED) {
+                SyncResult.UpdateRequired(V2GetUpdateInfo.parse(conn.errorStream?.bufferedReader()?.use { it.readText() }))
+            } else {
+                if (code == 200) {
+                    val root = com.google.gson.JsonParser.parseString(conn.inputStream.bufferedReader().use { it.readText() }).asJsonObject
+                    V2GetNotices.saveAnnouncement(root.get("announcement"))
+                }
+                guest
+            }
+        } catch (e: Exception) {
+            LogUtil.w(AppConfig.TAG, "V2GetAuthManager: guest sync failed: ${e.javaClass.simpleName}")
+            guest
+        } finally {
+            conn?.disconnect()
+        }
     }
 
     /** GET /api/v1/user/account: the usage figures, checked against the panel. Blocking. */
     fun syncAccount(): SyncResult {
         val session = V2GetSession.load()
-            ?: return if (V2GetGuest.active()) {
-                pingGuestAsync()
-                SyncResult.Ok(V2GetGuest.session())
-            } else {
-                SyncResult.Unauthorized
-            }
+            ?: return if (V2GetGuest.active()) guestSync() else SyncResult.Unauthorized
         if (!apiBase().startsWith("https://", ignoreCase = true)) return SyncResult.Failed("آدرس سرور HTTPS نیست")
         var conn: HttpURLConnection? = null
         return try {

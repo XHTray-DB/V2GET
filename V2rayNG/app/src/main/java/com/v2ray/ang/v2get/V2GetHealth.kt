@@ -17,7 +17,7 @@ object V2GetHealth {
     /** How long a measurement is trusted. */
     private const val TTL_MS = 30 * 60 * 1000L
 
-    data class Entry(val tcp: Long, val real: Long, val ts: Long) {
+    data class Entry(val tcp: Long, val real: Long, val ts: Long, val mbps: Double = 0.0) {
         val fresh: Boolean get() = System.currentTimeMillis() - ts < TTL_MS
     }
 
@@ -25,7 +25,7 @@ object V2GetHealth {
         JsonParser.parseString(MmkvManager.decodeSettingsString(KEY_OK).orEmpty().ifEmpty { "{}" }).asJsonObject
             .entrySet().associate { (g, v) ->
                 val o = v.asJsonObject
-                g to Entry(o.get("tcp").asLong, o.get("real").asLong, o.get("ts").asLong)
+                g to Entry(o.get("tcp").asLong, o.get("real").asLong, o.get("ts").asLong, o.get("mbps")?.asDouble ?: 0.0)
             }
     } catch (e: Exception) {
         emptyMap()
@@ -34,7 +34,7 @@ object V2GetHealth {
     private fun saveOk(map: Map<String, Entry>) {
         val json = JsonObject()
         map.forEach { (g, e) ->
-            json.add(g, JsonObject().apply { addProperty("tcp", e.tcp); addProperty("real", e.real); addProperty("ts", e.ts) })
+            json.add(g, JsonObject().apply { addProperty("tcp", e.tcp); addProperty("real", e.real); addProperty("ts", e.ts); addProperty("mbps", e.mbps) })
         }
         MmkvManager.encodeSettings(KEY_OK, json.toString())
     }
@@ -62,8 +62,28 @@ object V2GetHealth {
     /** A server passed the TCP test (tcp > 0) and maybe the real one (real > 0). It leaves the bad set. */
     fun markGood(guid: String, tcp: Long, real: Long) {
         val old = loadOk()[guid]
-        saveOk(loadOk() + (guid to Entry(if (tcp > 0) tcp else old?.tcp ?: -1L, if (real > 0) real else -1L, System.currentTimeMillis())))
+        saveOk(loadOk() + (guid to Entry(if (tcp > 0) tcp else old?.tcp ?: -1L, if (real > 0) real else -1L, System.currentTimeMillis(), old?.mbps ?: 0.0)))
         if (guid in bad()) saveBad(bad() - guid)
+    }
+
+    /** The download speed measured through this server (megabits per second). */
+    fun markSpeed(guid: String, mbps: Double) {
+        val old = loadOk()[guid]
+        saveOk(loadOk() + (guid to Entry(old?.tcp ?: -1L, old?.real ?: -1L, System.currentTimeMillis(), mbps)))
+        if (guid in bad()) saveBad(bad() - guid)
+    }
+
+    /**
+     * The real delays turned into one score where the speed counts: the delay plus the time a 1.5 MB page takes at the
+     * measured speed. A server with no measured speed is taken as 10 Mbps, so one measured fast goes before it
+     * and one measured slow behind it. The lowest score is the best server.
+     */
+    fun scores(real: Map<String, Long>): Map<String, Long> {
+        val entries = loadOk()
+        return real.mapValues { (guid, delay) ->
+            val mbps = entries[guid]?.mbps ?: 0.0
+            delay + if (mbps > 0.0) (12_000.0 / mbps).toLong().coerceAtMost(12_000L) else 1_200L
+        }
     }
 
     fun markBad(guid: String) {

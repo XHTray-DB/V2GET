@@ -201,6 +201,12 @@ class V2GetMainActivity : HelperBaseComponentActivity() {
                 requestStart()
             }
         }
+        LaunchedEffect(state.switchSeq) {
+            if (state.switchSeq > 0) handleTunnelSwitch(state.switchReason)
+        }
+        LaunchedEffect(state.info) {
+            state.info?.let { toast(it); viewModel.infoShown() }
+        }
         LaunchedEffect(state.guestLimitHit) {
             if (state.guestLimitHit) {
                 viewModel.stopRequested()
@@ -373,13 +379,33 @@ class V2GetMainActivity : HelperBaseComponentActivity() {
             val next = viewModel.nextServer(failedServers.toSet()) ?: return@launch
             viewModel.selectServer(next)
             toast(getString(R.string.v2get_zero_drop_switching))
-            requestStart()
+            requestStart(user = false)
         }
         return true
     }
 
+    /** The running tunnel carries nothing, or is very slow: another server takes over, with a message. */
+    private fun handleTunnelSwitch(reason: String) {
+        lifecycleScope.launch {
+            val current = viewModel.uiState.value.selectedGuid ?: return@launch
+            val dead = reason == "dead"
+            val next = viewModel.switchTarget(current, dead)
+            if (next == null) {
+                if (dead) toast("از این اتصال ترافیکی عبور نمی‌کند و سرور سالم دیگری پیدا نشد")
+                return@launch
+            }
+            viewModel.selectServer(next)
+            toast(if (dead) "از این سرور ترافیکی رد نمی‌شد؛ سرور عوض شد" else "این سرور کند بود؛ به سرور سریع‌تر رفتیم")
+            com.v2ray.ang.core.LauncherManager.stopService(this@V2GetMainActivity)
+            kotlinx.coroutines.delay(1_200L)
+            requestStart(user = false)
+        }
+    }
+
     /** [auto]: the connection is not aimed at one server, so the best one is picked first (when that switch is on). */
-    private fun requestStart(auto: Boolean = false) {
+    private fun requestStart(auto: Boolean = false, user: Boolean = true) {
+        // A start the person pressed gives the app its switches back; its own switches do not.
+        if (user) viewModel.resetSwitchBudget()
         startJob?.cancel()
         startJob = lifecycleScope.launch {
             // The account is checked against the panel and the configuration read again before anything starts.

@@ -100,7 +100,7 @@ fun DailyUsageBar(session: V2GetSession?, modifier: Modifier = Modifier) {
  * The percentage follows the real steps: servers tested, fastest path found, tunnel started, connected.
  */
 @Composable
-fun ConnectingOverlay(connection: V2GetConnection, phase: V2GetPhase, verifying: Boolean, onClose: () -> Unit) {
+fun ConnectingOverlay(connection: V2GetConnection, phase: V2GetPhase, verifying: Boolean, detail: String, onClose: () -> Unit) {
     BackHandler(onBack = onClose)
     val connected = connection == V2GetConnection.Connected && !verifying
     val infinite = rememberInfiniteTransition(label = "connecting")
@@ -183,6 +183,10 @@ fun ConnectingOverlay(connection: V2GetConnection, phase: V2GetPhase, verifying:
             }
             Spacer(Modifier.height(28.dp))
             Text(label, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = V2G.Ink, textAlign = TextAlign.Center)
+            if (detail.isNotEmpty() && !connected) {
+                Spacer(Modifier.height(4.dp))
+                Text(detail, fontSize = 12.sp, color = V2G.Muted, textAlign = TextAlign.Center)
+            }
             Spacer(Modifier.height(18.dp))
             Box(Modifier.fillMaxWidth().height(12.dp).clip(RoundedCornerShape(6.dp)).background(V2G.PinkSoft)) {
                 Box(

@@ -297,7 +297,7 @@ class V2GetMainActivity : HelperBaseComponentActivity() {
                 }
             }
             if (connectingPage) {
-                ConnectingOverlay(state.connection, state.phase, state.verifying) {
+                ConnectingOverlay(state.connection, state.phase, state.verifying, state.detail) {
                     // Once connected the page only closes; before that the X cancels the connection.
                     if (state.connection == V2GetConnection.Connected) connectingPage = false else toggleConnection()
                 }
@@ -387,30 +387,29 @@ class V2GetMainActivity : HelperBaseComponentActivity() {
     /** The running tunnel carries nothing, or is very slow: another server takes over, with a message. */
     private fun handleTunnelSwitch(reason: String) {
         lifecycleScope.launch {
-            val current = viewModel.uiState.value.selectedGuid ?: run { viewModel.endSwitching(); return@launch }
             val dead = reason == "dead"
-            val next = viewModel.switchTarget(current, dead)
-            if (next == null) {
+            if (!viewModel.allowSwitch()) {
                 viewModel.endSwitching()
                 if (dead) toast("از این اتصال ترافیکی عبور نمی‌کند و سرور سالم دیگری پیدا نشد")
                 return@launch
             }
-            viewModel.selectServer(next)
-            toast(if (dead) "از این سرور ترافیکی رد نمی‌شد؛ سرور عوض شد" else "این سرور کند بود؛ به سرور سریع‌تر رفتیم")
+            // The server that failed is already set aside: the search runs again and goes on with the servers it has not
+            // tried (the next batch), or with the best healthy one it knows.
+            toast(if (dead) "از این سرور ترافیکی رد نمی‌شد؛ سرور بعدی تست می‌شود" else "این سرور کند بود؛ به سرور سریع‌تر می‌رویم")
             com.v2ray.ang.core.LauncherManager.stopService(this@V2GetMainActivity)
             kotlinx.coroutines.delay(1_200L)
-            requestStart(user = false)
+            requestStart(auto = true, user = false, forceBest = true)
         }
     }
 
     /** [auto]: the connection is not aimed at one server, so the best one is picked first (when that switch is on). */
-    private fun requestStart(auto: Boolean = false, user: Boolean = true) {
+    private fun requestStart(auto: Boolean = false, user: Boolean = true, forceBest: Boolean = false) {
         // A start the person pressed gives the app its switches back; its own switches do not.
         if (user) viewModel.resetSwitchBudget()
         startJob?.cancel()
         startJob = lifecycleScope.launch {
             // The account is checked against the panel and the configuration read again before anything starts.
-            if (!viewModel.prepareStart(auto)) return@launch
+            if (!viewModel.prepareStart(auto, forceBest)) return@launch
             if (!SettingsManager.isVpnMode()) {
                 startCore()
                 return@launch

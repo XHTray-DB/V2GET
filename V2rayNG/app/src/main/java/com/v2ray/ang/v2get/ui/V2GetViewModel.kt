@@ -64,6 +64,8 @@ data class V2GetUiState(
     val switchSeq: Int = 0,
     /** The first check of a new connection (traffic and speed through the tunnel) is running: the connect page stays. */
     val verifying: Boolean = false,
+    /** Which batch of servers is being measured, shown on the connect page. */
+    val detail: String = "",
     /** The app is changing server by itself: the connect page stays up meanwhile. */
     val switching: Boolean = false,
     val switchReason: String = "",
@@ -289,7 +291,7 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
      * reason in a notice, when the connection must not start. A panel that cannot be reached does not block:
      * the figures stored at the last sync decide then, as [beginStart] checks.
      */
-    suspend fun prepareStart(auto: Boolean = false): Boolean {
+    suspend fun prepareStart(auto: Boolean = false, forceBest: Boolean = false): Boolean {
         _uiState.update { it.copy(connection = V2GetConnection.Connecting) }
         var update: com.v2ray.ang.v2get.V2GetUpdateInfo? = null
         var blocked: com.v2ray.ang.v2get.V2GetBlockReason? = null
@@ -323,7 +325,7 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
             return false
         }
         // A connection the person did not aim at one server picks the best: every server is measured first.
-        if (auto && V2GetSettings.autoBest()) selectBestServer() else if (!auto) verifyChosenServer()
+        if (auto && (forceBest || V2GetSettings.autoBest())) selectBestServer() else if (!auto) verifyChosenServer()
         _uiState.update { it.copy(servers = V2GetConfigSource.loadServers(), selectedGuid = V2GetConfigSource.selectedGuid()) }
         return beginStart()
     }
@@ -359,7 +361,7 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
                 }
             }
         }
-        _uiState.update { it.copy(phase = V2GetPhase.None) }
+        _uiState.update { it.copy(phase = V2GetPhase.None, detail = "") }
     }
 
     /**
@@ -422,7 +424,9 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
 
     /** A healthy server clearly better than [current] by the score (delay and speed), or null. */
     private fun betterAlternative(current: String): String? {
-        val scores = V2GetHealth.scores(V2GetHealth.realDelays())
+        // The same fresh measurements the search reads, so what it picks is what is judged better here.
+        val fresh = V2GetHealth.freshMap().filterValues { it.real > 0L }.mapValues { it.value.real }
+        val scores = V2GetHealth.scores(fresh)
         val mine = scores[current] ?: return null
         val best = scores.filterKeys { it != current }.minByOrNull { it.value } ?: return null
         return if (best.value < mine * 0.7) best.key else null
@@ -438,6 +442,13 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
         }
         if (target != null) switchBudget--
         return target
+    }
+
+    /** The app wants to change server by itself: true while the switches since the last press of connect are not used up. */
+    fun allowSwitch(): Boolean {
+        if (switchBudget <= 0) return false
+        switchBudget--
+        return true
     }
 
     /** The person pressed connect: the app may change the server by itself again. */
@@ -474,29 +485,32 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
                 measureAndSelect()
             }
         } finally {
-            _uiState.update { it.copy(phase = V2GetPhase.None) }
+            _uiState.update { it.copy(phase = V2GetPhase.None, detail = "") }
         }
     }
 
     /**
-     * 1) the server of the last connection, one TCP test; when it fails it goes to the bad ones.
-     * 2) TCP test of the others (a fresh result is reused): the failed go to the bad ones, the rest are cached.
-     * 3) real test of the TCP survivors, fastest TCP first; what fails goes to the bad ones, what passes is cached
-     *    with its delay. The lowest real delay wins. Without any real result, the lowest TCP time; without any
-     *    healthy server, the choice stays as it was. False when the person cancelled the start.
+     * The servers are measured in batches, so that even a phone with little memory and a list of a thousand servers
+     * is never asked for everything at once:
+     * 0) the server of the last connection first: one TCP test and one real test.
+     * 1) servers that were measured healthy a short while ago are taken from the cache, no test.
+     * 2) otherwise the list goes through in batches of 100 (50 on a weak phone): TCP test of the batch, real test of
+     *    the survivors (fastest TCP first, three at a time); the first batch with a server that answers the real test
+     *    ends the search, the best of them wins. The speed is measured right after connecting (the connect page
+     *    stays until then); a server that fails it goes to the bad ones, and the search goes on with the next batch.
+     * A test that did not finish (0) says nothing and sets nothing aside; one that failed (below 0) sets it aside.
+     * False when the person cancelled the start.
      */
     private suspend fun measureAndSelect(): Boolean {
-        val all = V2GetConfigSource.loadServers()
-        val bad = V2GetHealth.bad()
-        val servers = all.filter { it.guid !in bad }
+        val servers = V2GetConfigSource.loadServers().filter { it.guid !in V2GetHealth.bad() }
         if (servers.isEmpty()) return true
         val guids = servers.map { it.guid }
+        val family = servers.associate { it.guid to it.family }
         dataSource.clearAllTestDelayResults(guids)
-        _uiState.update { it.copy(phase = V2GetPhase.Tcping) }
+        _uiState.update { it.copy(phase = V2GetPhase.Tcping, detail = "") }
 
         V2GetSettings.lastGood()?.takeIf { it in guids }?.let { last ->
             if (runServerTest(listOf(last), onlyTcp = true, budgetMs = LAST_GOOD_BUDGET_MS) == false) return false
-            val family = servers.first { it.guid == last }.family
             val lastTcp = readDelays(listOf(last))[last] ?: 0L
             if (lastTcp > 0L) {
                 V2GetHealth.markMany(mapOf(last to lastTcp), emptyList())
@@ -515,52 +529,73 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
                     V2GetHealth.markBad(last)
                     V2GetSettings.setLastGood("")
                 }
-                _uiState.update { it.copy(phase = V2GetPhase.Tcping) }
-            } else if (lastTcp < 0L && family !in TCP_UNTESTABLE) {
+            } else if (lastTcp < 0L && family[last] !in TCP_UNTESTABLE) {
                 // It answered "no": set aside. A test that did not finish (0) proves nothing and sets nothing aside.
                 V2GetHealth.markBad(last)
                 V2GetSettings.setLastGood("")
             }
         }
 
-        val rest = servers.filter { it.guid !in V2GetHealth.bad() }
         val tcp = HashMap<String, Long>()
         val cached = V2GetHealth.freshMap()
-        val toTest = rest.filter { it.guid !in cached }.map { it.guid }
-        rest.forEach { s ->
-            cached[s.guid]?.let { tcp[s.guid] = it.tcp.takeIf { t -> t > 0L } ?: it.real.takeIf { r -> r > 0L } ?: it.tcp }
+        for (s in servers) {
+            cached[s.guid]?.let { e -> tcp[s.guid] = e.tcp.takeIf { it > 0L } ?: e.real.takeIf { it > 0L } ?: e.tcp }
         }
-        if (toTest.isNotEmpty()) {
-            if (runServerTest(toTest, onlyTcp = true, budgetMs = TCP_BUDGET_MS) == false) return false
-            val measured = readDelays(toTest)
-            tcp.putAll(measured)
-            // 0: the test had not finished when the budget ran out, which says nothing; below 0: it failed.
-            val family = rest.associate { it.guid to it.family }
-            V2GetHealth.markMany(
-                good = measured.filterValues { it > 0L },
-                bad = measured.filter { (g, t) -> t < 0L && family[g] !in TCP_UNTESTABLE }.keys,
-            )
+        val known = servers.filter { (cached[it.guid]?.real ?: -1L) > 0L && it.guid !in V2GetHealth.bad() }
+        if (known.isNotEmpty()) {
+            val real = known.associate { it.guid to cached.getValue(it.guid).real }
+            val best = bestServer(known, tcp, V2GetHealth.scores(real))
+            best?.let { selectServer(it) }
+            alternatives = known.map { it.guid }.filter { it != best }
+            return true
         }
-        val alive = rest.filter { it.guid !in V2GetHealth.bad() }
-        if (alive.isEmpty()) return true
-        // Real test: the delay through the server is the measure of its speed too; the lowest one is chosen.
-        val real = HashMap<String, Long>(V2GetHealth.realDelays())
-        val order = realTestOrder(alive, tcp).filter { it !in real }.take(if (isWeakDevice()) 2 else REAL_TEST_MAX)
-        _uiState.update { it.copy(phase = V2GetPhase.RealPing) }
-        for (batch in order.chunked(REAL_BATCH_SIZE)) {
-            dataSource.clearAllTestDelayResults(batch)
-            if (runServerTest(batch, onlyTcp = false, budgetMs = REAL_BUDGET_MS) == false) return false
-            val got = readDelays(batch)
-            got.forEach { (g, d) ->
-                if (d > 0L) { real[g] = d; V2GetHealth.markGood(g, tcp[g] ?: -1L, d) }
-                else if (d < 0L) V2GetHealth.markBad(g)
+
+        val batchSize = if (isWeakDevice()) WEAK_BATCH_SIZE else BATCH_SIZE
+        val batches = servers.filter { it.guid !in V2GetHealth.bad() }.chunked(batchSize)
+        for ((index, batch) in batches.withIndex()) {
+            val detail = "دسته ${index + 1} از ${batches.size}"
+            _uiState.update { it.copy(phase = V2GetPhase.Tcping, detail = detail) }
+            val need = batch.filter { cached[it.guid] == null }.map { it.guid }
+            if (need.isNotEmpty()) {
+                dataSource.clearAllTestDelayResults(need)
+                if (runServerTest(need, onlyTcp = true, budgetMs = TCP_BATCH_BUDGET_MS) == false) return false
+                val measured = readDelays(need)
+                tcp.putAll(measured)
+                V2GetHealth.markMany(
+                    good = measured.filterValues { it > 0L },
+                    bad = measured.filter { (g, t) -> t < 0L && family[g] !in TCP_UNTESTABLE }.keys,
+                )
             }
-            if (real.size >= REAL_ENOUGH) break
+            val badNow = V2GetHealth.bad()
+            val survivors = batch.filter { it.guid !in badNow }
+            val order = realTestOrder(survivors, tcp)
+            if (order.isEmpty()) continue
+
+            _uiState.update { it.copy(phase = V2GetPhase.RealPing, detail = detail) }
+            val real = HashMap<String, Long>()
+            for (group in order.chunked(REAL_BATCH_SIZE)) {
+                dataSource.clearAllTestDelayResults(group)
+                if (runServerTest(group, onlyTcp = false, budgetMs = REAL_BUDGET_MS) == false) return false
+                readDelays(group).forEach { (g, d) ->
+                    if (d > 0L) {
+                        real[g] = d
+                        V2GetHealth.markGood(g, tcp[g] ?: -1L, d)
+                    } else if (d < 0L) {
+                        V2GetHealth.markBad(g)
+                    }
+                }
+                if (real.size >= REAL_ENOUGH) break
+            }
+            if (real.isNotEmpty()) {
+                val healthy = survivors.filter { it.guid in real }
+                val best = bestServer(healthy, tcp, V2GetHealth.scores(real))
+                best?.let { selectServer(it) }
+                alternatives = healthy.map { it.guid }.filter { it != best }
+                return true
+            }
         }
-        val healthy = alive.filter { it.guid !in V2GetHealth.bad() }
-        val best = bestServer(healthy.ifEmpty { alive }, tcp, V2GetHealth.scores(real))
-        best?.let { selectServer(it) }
-        alternatives = healthy.map { it.guid }.filter { it != best }
+        // Not one server answered the real test: nothing is chosen here; the caller downloads the list again
+        // when every server is set aside.
         return true
     }
 
@@ -684,6 +719,11 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
         private const val BACKGROUND_TEST_DELAY_MS = 20_000L
         private const val BACKGROUND_TEST_MAX = 5
         private const val SWITCH_MAX = 6
+
+        /** Servers measured at a time: a list of a thousand is gone through in batches, the phone never takes it all at once. */
+        private const val BATCH_SIZE = 100
+        private const val WEAK_BATCH_SIZE = 50
+        private const val TCP_BATCH_BUDGET_MS = 8_000L
         private const val VERIFY_SETTLE_MS = 1_000L
         private const val WATCH_INTERVAL_MS = 30_000L
 

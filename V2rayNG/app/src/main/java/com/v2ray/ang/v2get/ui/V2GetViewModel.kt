@@ -375,6 +375,8 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
         _uiState.update { it.copy(verifying = true) }
         watchJob = viewModelScope.launch {
             var fails = 0
+            var slowStrikes = 0
+            var lastSpeedAt = System.currentTimeMillis()
             try {
                 delay(VERIFY_SETTLE_MS)
                 // The first check decides: a tunnel that passes no traffic, or cannot download even a little, is dropped
@@ -392,6 +394,12 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
                     return@launch
                 }
                 guid?.let { V2GetHealth.markSpeed(it, mbps) }
+                // A server that is nearly stopped after its first seconds is set aside at once: the search goes on.
+                if (mbps < VERY_SLOW_MBPS && switchBudget > 0 && guid != null) {
+                    V2GetHealth.markBad(guid)
+                    requestSwitch("slow")
+                    return@launch
+                }
                 if (mbps < SLOW_MBPS && switchBudget > 0 && guid != null && betterAlternative(guid) != null) {
                     requestSwitch("slow")
                     return@launch
@@ -403,6 +411,18 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
                     guid = _uiState.value.selectedGuid
                     if (V2GetProbe.reachable()) {
                         fails = 0
+                        // A light speed check now and then: a free server that slows down later is dropped after two low readings.
+                        if (System.currentTimeMillis() - lastSpeedAt >= SPEED_RECHECK_MS) {
+                            lastSpeedAt = System.currentTimeMillis()
+                            val m = V2GetProbe.speedMbps(bytes = 1_500_000, deadlineMs = 4_000L)
+                            if (m != null && guid != null) V2GetHealth.markSpeed(guid, m)
+                            slowStrikes = if (m != null && m < VERY_SLOW_MBPS) slowStrikes + 1 else 0
+                            if (slowStrikes >= 2 && switchBudget > 0 && guid != null) {
+                                V2GetHealth.markBad(guid)
+                                requestSwitch("slow")
+                                return@launch
+                            }
+                        }
                     } else {
                         fails++
                         if (fails >= 2 && guid != null) {
@@ -729,6 +749,12 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
 
         /** A measured download speed under this (megabits per second) counts as slow. */
         private const val SLOW_MBPS = 2.0
+
+        /** Under this (about 100 KB/s) a server is dropped, even when no better one is known yet. */
+        private const val VERY_SLOW_MBPS = 0.8
+
+        /** The light speed check while connected comes this often. */
+        private const val SPEED_RECHECK_MS = 4 * 60 * 1000L
 
         /** Below this heap class (in MB) a phone is treated as weak and runs no background tests. */
         private const val WEAK_DEVICE_MEMORY_CLASS_MB = 192

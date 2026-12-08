@@ -12,6 +12,7 @@ import com.v2ray.ang.AppConfig
 import com.v2ray.ang.dto.TestServiceMessage
 import com.v2ray.ang.v2get.V2GetSettings
 import com.v2ray.ang.v2get.V2GetHealth
+import com.v2ray.ang.v2get.V2GetProbe
 import com.v2ray.ang.v2get.V2GetTraffic
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull

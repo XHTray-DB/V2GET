@@ -76,6 +76,7 @@ class V2GetMainActivity : HelperBaseComponentActivity() {
 
     /** The start that is measuring servers or waiting for the VPN permission; a tap on the button while it runs ends it. */
     private var startJob: kotlinx.coroutines.Job? = null
+    private var switchJob: kotlinx.coroutines.Job? = null
 
     /**
      * Zero-Drop: the servers that already failed to start in the current series of attempts, so each server is
@@ -297,9 +298,10 @@ class V2GetMainActivity : HelperBaseComponentActivity() {
                 }
             }
             if (connectingPage) {
-                ConnectingOverlay(state.connection, state.phase, state.verifying, state.detail) {
-                    // Once connected the page only closes; before that the X cancels the connection.
-                    if (state.connection == V2GetConnection.Connected) connectingPage = false else toggleConnection()
+                ConnectingOverlay(state.connection, state.phase, state.verifying, state.detail, state.switchSeq) {
+                    // Once connected and checked the page only closes; before that, in every stage, the X cancels.
+                    connectingPage = false
+                    if (!(state.connection == V2GetConnection.Connected && !state.verifying)) cancelConnection()
                 }
             }
           }
@@ -385,8 +387,19 @@ class V2GetMainActivity : HelperBaseComponentActivity() {
     }
 
     /** The running tunnel carries nothing, or is very slow: another server takes over, with a message. */
+    /** The X of the connect page: whatever stage the start is in, it ends, and nothing starts again by itself. */
+    private fun cancelConnection() {
+        switchJob?.cancel()
+        startJob?.cancel()
+        viewModel.cancelStart()
+        viewModel.stopRequested()
+        com.v2ray.ang.core.LauncherManager.stopService(this)
+        viewModel.refresh()
+    }
+
     private fun handleTunnelSwitch(reason: String) {
-        lifecycleScope.launch {
+        switchJob?.cancel()
+        switchJob = lifecycleScope.launch {
             val dead = reason == "dead"
             if (!viewModel.allowSwitch()) {
                 viewModel.endSwitching()

@@ -692,9 +692,12 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
     fun cancelStart() {
         startGraceUntil = 0L
         backgroundJob?.cancel()
+        watchJob?.cancel()
         dataSource.cancelAllPing()
         pendingTests.values.forEach { it.complete(false) }
-        _uiState.update { it.copy(connection = V2GetConnection.Disconnected, phase = V2GetPhase.None) }
+        _uiState.update {
+            it.copy(connection = V2GetConnection.Disconnected, phase = V2GetPhase.None, verifying = false, switching = false, detail = "")
+        }
     }
 
     /** The person asked to stop: a "not running" answer is the truth again, so the screen follows it at once. */

@@ -18,7 +18,7 @@ object VlessFmt : FmtBase() {
         val config = ProfileItem.create(EConfigType.VLESS)
 
         val uri = URI(Utils.fixIllegalUrl(str))
-        if (uri.rawQuery.isNullOrEmpty()) return null
+        // A link with no query is a plain one (TCP, no TLS, no Reality): it is read with the defaults, not refused.
         val queryParam = getQueryParam(uri)
 
         config.remarks = Utils.decodeURIComponent(uri.fragment.orEmpty()).let { it.ifEmpty { "none" } }

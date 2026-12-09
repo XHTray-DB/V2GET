@@ -100,22 +100,29 @@ fun DailyUsageBar(session: V2GetSession?, modifier: Modifier = Modifier) {
  * The percentage follows the real steps: servers tested, fastest path found, tunnel started, connected.
  */
 @Composable
-fun ConnectingOverlay(connection: V2GetConnection, phase: V2GetPhase, verifying: Boolean, detail: String, onClose: () -> Unit) {
+fun ConnectingOverlay(connection: V2GetConnection, phase: V2GetPhase, verifying: Boolean, detail: String, cycle: Int, onClose: () -> Unit) {
     BackHandler(onBack = onClose)
     val connected = connection == V2GetConnection.Connected && !verifying
     val infinite = rememberInfiniteTransition(label = "connecting")
     val spin by infinite.animateFloat(0f, 360f, infiniteRepeatable(tween(2600, easing = LinearEasing)), label = "spin")
     val pulse by infinite.animateFloat(0.92f, 1.08f, infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "pulse")
-    val creep by infinite.animateFloat(0f, 0.08f, infiniteRepeatable(tween(4000, easing = LinearEasing), RepeatMode.Reverse), label = "creep")
 
-    val base = when {
+    // The bar only goes forward within one attempt (a new attempt, after a server switch, starts it again).
+    val peak = remember(cycle) { floatArrayOf(0f) }
+    val raw = when {
         connected -> 1f
         connection == V2GetConnection.Connected -> 0.9f
-        phase == V2GetPhase.Tcping -> 0.2f
-        phase == V2GetPhase.RealPing -> 0.5f
-        else -> 0.8f
+        phase == V2GetPhase.RealPing -> 0.45f
+        phase == V2GetPhase.Tcping -> 0.15f
+        // Nothing measured yet: the account and the list are being prepared.
+        peak[0] < 0.1f -> 0.03f
+        // The tests are done and the tunnel is starting.
+        else -> 0.7f
     }
-    val progress by animateFloatAsState((if (connected) base else (base + creep).coerceAtMost(0.97f)), tween(800), label = "progress")
+    if (raw > peak[0]) peak[0] = raw
+    val creep by animateFloatAsState(0.06f, tween(10_000, easing = LinearEasing), label = "creep")
+    val target = if (connected) 1f else (peak[0] + creep).coerceAtMost(0.97f)
+    val progress by animateFloatAsState(target, tween(700), label = "progress")
     val label = when {
         connected -> "متصل شدید ✓"
         connection == V2GetConnection.Connected -> "در حال تست عبور ترافیک و سرعت…"

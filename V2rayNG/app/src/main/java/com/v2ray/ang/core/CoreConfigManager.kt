@@ -47,6 +47,7 @@ object CoreConfigManager {
             val unresolved = configContext.resolvedOutbounds.firstNotNullOfOrNull { it.unresolvedHop } ?: configContext.unresolvedTarget
             unresolvedNameFailure(context, guid, unresolved)?.let { return it }
             val v2rayConfig = buildUnifiedConfig(configContext)
+            com.v2ray.ang.v2get.V2GetAether.chain(guid, v2rayConfig)
             if (lacksMainOutbound(v2rayConfig)) return mainOutboundFailure(context, guid)
             unbuiltRoutingTarget(v2rayConfig)?.let { return routingTargetFailure(context, guid, it) }
             unbuiltGroupFallback(v2rayConfig)?.let { return groupFallbackFailure(context, guid, it) }

@@ -336,7 +336,7 @@ object CoreServiceManager {
             CoreNativeManager.reconcileBrowserDialer(dialerAddr)
         }
         // Aether servers run their own core first; every other server makes sure none is left running.
-        val aetherLink = config.aetherLink
+        val aetherLink = config.aetherLink ?: com.v2ray.ang.v2get.V2GetAether.activeFor(guid)
         if (!aetherLink.isNullOrEmpty()) AetherCore.start(service, aetherLink) else AetherCore.stop()
         coreController.startLoop(content, tunFd)
 

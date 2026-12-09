@@ -325,7 +325,10 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
             return false
         }
         // A connection the person did not aim at one server picks the best: every server is measured first.
-        if (auto && (forceBest || V2GetSettings.autoBest())) selectBestServer() else if (!auto) verifyChosenServer()
+        // No test of the servers: only the Aether hops get a TCP test, and the fastest one is put in front of the chosen server.
+        _uiState.update { it.copy(phase = V2GetPhase.Tcping, detail = "") }
+        withContext(Dispatchers.IO) { V2GetAether.pickBest(V2GetConfigSource.aetherLinks()) }
+        _uiState.update { it.copy(phase = V2GetPhase.None, detail = "") }
         _uiState.update { it.copy(servers = V2GetConfigSource.loadServers(), selectedGuid = V2GetConfigSource.selectedGuid()) }
         return beginStart()
     }
@@ -371,6 +374,7 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
      * (kept for choosing later); a very slow server is replaced when a clearly better one is known.
      */
     private fun startTunnelWatch() {
+        if (true) { _uiState.update { it.copy(verifying = false) }; return } // tests of the servers are cancelled
         if (watchJob?.isActive == true) return
         // An Aether server gets no test at all: the connection is shown as made.
         val chosen = V2GetConfigSource.loadServers().firstOrNull { it.guid == _uiState.value.selectedGuid }
@@ -633,6 +637,7 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
      * never holds it back; it ends with the connection or when a newer start begins.
      */
     private fun startBackgroundTests() {
+        if (true) return // tests of the servers are cancelled
         val connected = _uiState.value.selectedGuid
         val byGuid = _uiState.value.servers.associateBy { it.guid }
         val pending = alternatives.ifEmpty { _uiState.value.servers.map { it.guid } }

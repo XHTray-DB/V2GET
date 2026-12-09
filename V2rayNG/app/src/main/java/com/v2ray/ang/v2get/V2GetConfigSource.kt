@@ -315,6 +315,9 @@ object V2GetConfigSource {
     private fun aetherLinks(text: String): List<String> =
         (extractLinks(text).filter { it.startsWith(AetherCore.SCHEME, ignoreCase = true) } + AetherCore.linksFromCommands(text)).distinct()
 
+    /** The Aether links of `config-a.js` (cached; downloaded when stale). They are chain hops, not servers. */
+    fun aetherLinks(): List<String> = aetherUris()
+
     private fun aetherUris(): List<String> {
         return try {
             aetherLinks(download(AETHER_URL, AETHER_API_URL) { aetherLinks(it).isNotEmpty() || isEmptied(it) }).also {
@@ -416,16 +419,16 @@ object V2GetConfigSource {
         }
         val secondary = secondaryUris()
         // Read before the early return below: when conf.json and conf2.json are both gone, the Aether servers alone must still serve.
-        val aether = aetherUris()
+        val aether = aetherUris() // kept apart: Aether is the hop in front of a server, never a server of the list
         // When conf.json cannot be had (missing, 404, no network), conf2.json stands in for it. Only when conf2.json
         // has nothing either does the last good conf.json serve. A file that was emptied on purpose stays empty.
         if (downloadError != null && secondary.isEmpty()) {
             uris = cachedUris()
-            if (uris.isEmpty() && aether.isEmpty()) return "دریافت کانفیگ از گیت‌هاب ناموفق بود (و نسخهٔ ذخیره‌شده‌ای وجود ندارد): $downloadError"
+            if (uris.isEmpty()) return "دریافت کانفیگ از گیت‌هاب ناموفق بود (و نسخهٔ ذخیره‌شده‌ای وجود ندارد): $downloadError"
         }
         val primaryUris = uris
         // The links of conf.json come first; those of conf2.json follow, each server once.
-        uris = (primaryUris + secondary + aether).distinct()
+        uris = (primaryUris + secondary).distinct()
         if (uris.isEmpty()) {
             // Both files were read and both hold no server: the servers of the older files go with them.
             removeAllServers()
@@ -475,7 +478,8 @@ object V2GetConfigSource {
     /** The paid account's servers: from the subscriptions of `conf-s.js`, built like the others. */
     private fun refreshPaid(): String? {
         val (paidList, error) = paidUris()
-        val uris = (paidList + aetherUris()).distinct()
+        val uris = paidList.distinct()
+        aetherUris()
         if (uris.isEmpty()) return "دریافت سرورهای اشتراک ناموفق بود: ${error.orEmpty()}"
         val built = LinkedHashMap<String, Pair<V2GetServer, ProfileItem>>()
         uris.forEachIndexed { index, uri ->

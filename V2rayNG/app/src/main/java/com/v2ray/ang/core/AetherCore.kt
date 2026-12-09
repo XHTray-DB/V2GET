@@ -100,6 +100,15 @@ object AetherCore {
         return psiphon ?: portOf("--bind") ?: PORT
     }
 
+    /** The `host:port` of the server the core dials (`--peer`, or the host of an ordinary link); null when it scans for one. */
+    internal fun peerOf(link: String): String? = try {
+        val cli = cliArgsOf(link)
+        if (cli != null) flagValue(cli, "--peer")?.takeIf { HOST_PORT.matches(it) }
+        else URI(link).let { if (!it.host.isNullOrEmpty() && it.port > 0) "${it.host}:${it.port}" else null }
+    } catch (e: Exception) {
+        null
+    }
+
     /** The link a command line stands for. [name] is what the server list shows. Null when it holds no flag. */
     internal fun linkFromCommand(command: String, name: String, index: Int): String? {
         var tokens = tokenize(command)

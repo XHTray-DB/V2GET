@@ -17,7 +17,7 @@ object AetherFmt : FmtBase() {
         val config = ProfileItem.create(EConfigType.SOCKS)
         config.remarks = Utils.decodeURIComponent(uri.fragment.orEmpty()).ifEmpty { "Aether" }
         config.server = AetherCore.HOST
-        config.serverPort = AetherCore.PORT.toString()
+        config.serverPort = AetherCore.socksPort(str).toString()
         config.aetherLink = str
         return config
     }

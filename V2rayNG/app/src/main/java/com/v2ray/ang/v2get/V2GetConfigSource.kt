@@ -313,7 +313,7 @@ object V2GetConfigSource {
     }
 
     private fun aetherLinks(text: String): List<String> =
-        extractLinks(text).filter { it.startsWith(AetherCore.SCHEME, ignoreCase = true) }
+        (extractLinks(text).filter { it.startsWith(AetherCore.SCHEME, ignoreCase = true) } + AetherCore.linksFromCommands(text)).distinct()
 
     private fun aetherUris(): List<String> {
         return try {

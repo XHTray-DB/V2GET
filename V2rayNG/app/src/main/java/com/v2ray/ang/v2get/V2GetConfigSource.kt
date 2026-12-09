@@ -6,6 +6,8 @@ import com.google.gson.JsonParser
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.enums.EConfigType
+import com.v2ray.ang.core.AetherCore
+import com.v2ray.ang.fmt.AetherFmt
 import com.v2ray.ang.fmt.Hysteria2Fmt
 import com.v2ray.ang.fmt.ShadowsocksFmt
 import com.v2ray.ang.fmt.SocksFmt
@@ -70,6 +72,7 @@ object V2GetConfigSource {
         EConfigType.WIREGUARD.protocolScheme to WireguardFmt::parse,
         EConfigType.SOCKS.protocolScheme to SocksFmt::parse,
         AppConfig.SOCKS5 to SocksFmt::parse,
+        AetherCore.SCHEME to AetherFmt::parse,
     )
 
     /**
@@ -104,6 +107,7 @@ object V2GetConfigSource {
      */
     internal fun describe(uri: String, index: Int, profile: ProfileItem?): V2GetServer {
         if (profile == null) return describe(uri, index)
+        if (profile.aetherLink != null) return describe(uri, index).copy(family = "AETHER")
         val line = listOf(profile.configType.name, profile.network, profile.security)
             .filter { !it.isNullOrBlank() && !it.equals("none", ignoreCase = true) && !it.equals("tcp", ignoreCase = true) }
             .joinToString(" / ") { it!!.uppercase() }
@@ -295,6 +299,25 @@ object V2GetConfigSource {
         saveCountries(emptyMap())
     }
 
+    /** The Aether servers: the `aether://` links of `config-a.js`, read like the other files. Never a requirement; the last good download serves when it cannot be had. */
+    const val AETHER_URL = "https://raw.githubusercontent.com/XHTray-DB/Pattconf/main/config-a.js"
+    private const val AETHER_API_URL = "https://api.github.com/repos/XHTray-DB/Pattconf/contents/config-a.js?ref=main"
+    private const val KEY_CACHE_AETHER = "V2GET_AETHER_URI_LIST_CACHE"
+
+    private fun aetherLinks(text: String): List<String> =
+        extractLinks(text).filter { it.startsWith(AetherCore.SCHEME, ignoreCase = true) }
+
+    private fun aetherUris(): List<String> {
+        return try {
+            aetherLinks(download(AETHER_URL, AETHER_API_URL) { aetherLinks(it).isNotEmpty() || isEmptied(it) }).also {
+                MmkvManager.encodeSettings(KEY_CACHE_AETHER, it.joinToString("\n"))
+            }
+        } catch (e: Exception) {
+            LogUtil.w(AppConfig.TAG, "V2GetConfigSource: config-a.js not downloaded: ${e.message.orEmpty()}")
+            aetherLinks(MmkvManager.decodeSettingsString(KEY_CACHE_AETHER).orEmpty())
+        }
+    }
+
     private fun cachedUris(): List<String> {
         return extractLinks(MmkvManager.decodeSettingsString(KEY_CACHE_LIST).orEmpty())
     }
@@ -391,7 +414,7 @@ object V2GetConfigSource {
         }
         val primaryUris = uris
         // The links of conf.json come first; those of conf2.json follow, each server once.
-        uris = (primaryUris + secondary).distinct()
+        uris = (primaryUris + secondary + aetherUris()).distinct()
         if (uris.isEmpty()) {
             // Both files were read and both hold no server: the servers of the older files go with them.
             removeAllServers()
@@ -440,7 +463,8 @@ object V2GetConfigSource {
 
     /** The paid account's servers: from the subscriptions of `conf-s.js`, built like the others. */
     private fun refreshPaid(): String? {
-        val (uris, error) = paidUris()
+        val (paidList, error) = paidUris()
+        val uris = (paidList + aetherUris()).distinct()
         if (uris.isEmpty()) return "دریافت سرورهای اشتراک ناموفق بود: ${error.orEmpty()}"
         val built = LinkedHashMap<String, Pair<V2GetServer, ProfileItem>>()
         uris.forEachIndexed { index, uri ->
@@ -489,6 +513,7 @@ object V2GetConfigSource {
         MmkvManager.encodeSettings(KEY_CACHE_LIST, "")
         MmkvManager.encodeSettings(KEY_CACHE_LIST2, "")
         MmkvManager.encodeSettings(KEY_CACHE_PAID, "")
+        MmkvManager.encodeSettings(KEY_CACHE_AETHER, "")
         MmkvManager.encodeSettings(KEY_SOURCE, "")
         MmkvManager.encodeSettings(KEY_COUNTRIES, "")
         V2GetHealth.clear()

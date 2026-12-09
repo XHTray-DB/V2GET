@@ -328,9 +328,13 @@ object CoreServiceManager {
         if (dialerAddr.isNotNullEmpty()) {
             CoreNativeManager.reconcileBrowserDialer(dialerAddr)
         }
+        // Aether servers run their own core first; every other server makes sure none is left running.
+        val aetherLink = config.aetherLink
+        if (!aetherLink.isNullOrEmpty()) AetherCore.start(service, aetherLink) else AetherCore.stop()
         coreController.startLoop(content, tunFd)
 
         if (!isRunning()) {
+            AetherCore.stop()
             error("Core failed to start")
         }
 
@@ -435,6 +439,8 @@ object CoreServiceManager {
                 }
             }
         }
+
+        AetherCore.stop()
 
         // Close existing browser dialer
         CoreNativeManager.reconcileBrowserDialer("")

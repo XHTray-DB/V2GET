@@ -84,6 +84,9 @@ data class ProfileItem(
      * CoreOutboundBuilder.defaultTargetStrategy.
      */
     var targetStrategy: String? = null,
+
+    /** The `aether://` link this profile was made from; set only for Aether servers, which run the Aether core. */
+    var aetherLink: String? = null,
 ) {
 
     companion object {

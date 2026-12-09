@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.v2ray.ang.ui.main.MainDataSource
+import com.v2ray.ang.v2get.V2GetAether
 import com.v2ray.ang.v2get.V2GetAuthManager
 import com.v2ray.ang.v2get.V2GetConfigSource
 import com.v2ray.ang.v2get.V2GetGeoFiles

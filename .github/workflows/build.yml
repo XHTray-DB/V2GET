@@ -103,6 +103,22 @@ jobs:
           test -s "V2rayNG/app/libs/$abi/libhev-socks5-tunnel.so" || { echo "::error::libhev-socks5-tunnel.so missing for $abi"; exit 1; }
         done
 
+    # The Aether core (AGPL-3.0), always the latest release. It runs as a process, so it ships as libaether.so
+    # (the name makes the installer unpack it into nativeLibraryDir, where it can be executed). No x86 build exists.
+    - name: Fetch the latest Aether core
+      run: |
+        base=https://github.com/CluvexStudio/Aether/releases/latest/download
+        for pair in arm64-v8a:arm64 armeabi-v7a:armv7 x86_64:x86_64; do
+          abi=${pair%%:*}; name=${pair##*:}
+          tmp=$(mktemp -d)
+          curl -fsSL "$base/aether-android-$name.tar.gz" -o "$tmp/a.tar.gz"
+          tar -xzf "$tmp/a.tar.gz" -C "$tmp"
+          bin=$(find "$tmp" -type f -name aether | head -n1)
+          test -n "$bin" || { echo "::error::aether binary missing in $name archive"; exit 1; }
+          mkdir -p "V2rayNG/app/libs/$abi"
+          cp "$bin" "V2rayNG/app/libs/$abi/libaether.so"
+        done
+
     - name: Setup Java
       uses: actions/setup-java@v6.1.0
       with:

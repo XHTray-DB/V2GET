@@ -327,7 +327,10 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
         // A connection the person did not aim at one server picks the best: every server is measured first.
         // No test of the servers: only the Aether hops get a TCP test, and the fastest one is put in front of the chosen server.
         _uiState.update { it.copy(phase = V2GetPhase.Tcping, detail = "") }
-        withContext(Dispatchers.IO) { V2GetAether.pickBest(V2GetConfigSource.aetherLinks()) }
+        withContext<Unit>(Dispatchers.IO) {
+            V2GetAether.pickBest(V2GetConfigSource.aetherLinks())
+            Unit
+        }
         _uiState.update { it.copy(phase = V2GetPhase.None, detail = "") }
         _uiState.update { it.copy(servers = V2GetConfigSource.loadServers(), selectedGuid = V2GetConfigSource.selectedGuid()) }
         return beginStart()

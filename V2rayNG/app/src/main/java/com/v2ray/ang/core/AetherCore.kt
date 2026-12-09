@@ -132,7 +132,7 @@ object AetherCore {
     /**
      * Every command line of [text] (the content of `config-a.js`) as a link, in file order. A line is
      * `aether --flag value ...`, bare or inside a JS string; a trailing `\` joins the next line; text after
-     * ` #` or ` //` on the same line is the name shown in the app; lines that start with `//`, `#`, `/*` or `*`
+     * ` #` or ` //` on the same line is the name shown in the app; lines that start with a double slash, a hash, a slash-star or a star
      * are comments.
      */
     internal fun linksFromCommands(text: String): List<String> {

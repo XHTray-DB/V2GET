@@ -630,7 +630,7 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
         val connected = _uiState.value.selectedGuid
         val byGuid = _uiState.value.servers.associateBy { it.guid }
         val pending = alternatives.ifEmpty { _uiState.value.servers.map { it.guid } }
-            .filter { it != connected && byGuid[it] != null }
+            .filter { it != connected && byGuid[it] != null && byGuid[it]?.family != "AETHER" }
         // The running state is announced more than once for one connection: a test already under way is left alone.
         if (backgroundJob?.isActive == true) return
         alternatives = emptyList()

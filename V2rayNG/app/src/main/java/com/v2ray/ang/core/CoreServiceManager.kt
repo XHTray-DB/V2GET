@@ -201,7 +201,8 @@ object CoreServiceManager {
     private fun startHealthWatch() {
         healthJob?.cancel()
         healthJob = recoveryScope.launch {
-            kotlinx.coroutines.delay(HEALTH_FIRST_MS)
+            // An Aether core first finds and checks a gateway, which takes far longer than the 8 s a plain server gets.
+            kotlinx.coroutines.delay(if (currentConfig?.aetherLink != null) 60_000L else HEALTH_FIRST_MS)
             var failures = 0
             while (isActive && isRunning()) {
                 // A reload is under way: nothing is judged until it is over.
@@ -215,7 +216,7 @@ object CoreServiceManager {
                     try { SpeedtestManager.getRemoteIPInfo() != null } catch (e: Exception) { false }
                 }
                 failures = if (alive) 0 else failures + 1
-                if (failures >= HEALTH_FAILS_TO_SWITCH) {
+                if (failures >= (if (currentConfig?.aetherLink != null) 6 else HEALTH_FAILS_TO_SWITCH)) {
                     failures = 0
                     if (leaveDeadServer()) kotlinx.coroutines.delay(HEALTH_FIRST_MS)
                 }

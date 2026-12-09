@@ -303,6 +303,14 @@ object V2GetConfigSource {
     const val AETHER_URL = "https://raw.githubusercontent.com/XHTray-DB/Pattconf/main/config-a.js"
     private const val AETHER_API_URL = "https://api.github.com/repos/XHTray-DB/Pattconf/contents/config-a.js?ref=main"
     private const val KEY_CACHE_AETHER = "V2GET_AETHER_URI_LIST_CACHE"
+    private const val KEY_AETHER_LOADED_AT = "V2GET_AETHER_LOADED_AT"
+    private const val AETHER_MAX_AGE_MS = 6L * 60 * 60 * 1000
+
+    /** True when `config-a.js` was never read, or not for six hours: the stored servers alone do not trigger a download, so without this the Aether servers would never reach a phone that already has servers. */
+    private fun aetherStale(): Boolean {
+        val at = MmkvManager.decodeSettingsString(KEY_AETHER_LOADED_AT)?.toLongOrNull() ?: 0L
+        return System.currentTimeMillis() - at > AETHER_MAX_AGE_MS
+    }
 
     private fun aetherLinks(text: String): List<String> =
         extractLinks(text).filter { it.startsWith(AetherCore.SCHEME, ignoreCase = true) }
@@ -311,6 +319,7 @@ object V2GetConfigSource {
         return try {
             aetherLinks(download(AETHER_URL, AETHER_API_URL) { aetherLinks(it).isNotEmpty() || isEmptied(it) }).also {
                 MmkvManager.encodeSettings(KEY_CACHE_AETHER, it.joinToString("\n"))
+                MmkvManager.encodeSettings(KEY_AETHER_LOADED_AT, System.currentTimeMillis().toString())
             }
         } catch (e: Exception) {
             LogUtil.w(AppConfig.TAG, "V2GetConfigSource: config-a.js not downloaded: ${e.message.orEmpty()}")
@@ -500,7 +509,8 @@ object V2GetConfigSource {
     fun needsRefresh(): Boolean =
         V2GetHealth.noHealthyLeft(loadServers().map { it.guid }) ||
             // Signing in (or out) changes where the servers come from.
-            (MmkvManager.decodeSettingsString(KEY_SOURCE).orEmpty().ifEmpty { "free" }) != currentSource()
+            (MmkvManager.decodeSettingsString(KEY_SOURCE).orEmpty().ifEmpty { "free" }) != currentSource() ||
+            aetherStale()
 
     /** [refreshProfile] only when [needsRefresh]; null (success) when the stored servers are kept. */
     fun refreshIfNeeded(): String? = if (needsRefresh()) refreshProfile() else null
@@ -514,6 +524,7 @@ object V2GetConfigSource {
         MmkvManager.encodeSettings(KEY_CACHE_LIST2, "")
         MmkvManager.encodeSettings(KEY_CACHE_PAID, "")
         MmkvManager.encodeSettings(KEY_CACHE_AETHER, "")
+        MmkvManager.encodeSettings(KEY_AETHER_LOADED_AT, "")
         MmkvManager.encodeSettings(KEY_SOURCE, "")
         MmkvManager.encodeSettings(KEY_COUNTRIES, "")
         V2GetHealth.clear()

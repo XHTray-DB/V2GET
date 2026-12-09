@@ -3,6 +3,8 @@ package com.v2ray.ang.v2get
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.core.AetherCore
 import com.v2ray.ang.dto.V2rayConfig
+import com.v2ray.ang.dto.entities.ProfileItem
+import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.util.LogUtil
 import java.net.InetSocketAddress
@@ -69,5 +71,80 @@ object V2GetAether {
         hop.settings?.port = AetherCore.socksPort(link)
         config.outbounds.add(hop)
         main.ensureSockopt().dialerProxy = TAG_HOP
+    }
+
+    private const val KEY_FALLBACK = "V2GET_AETHER_FALLBACK"
+    private const val FALLBACK_GUID = "aether-psiphon"
+    private const val CDN_SETS =
+        "cloudflare,fastly,cloudfront,psiphon-akamai,psiphon-bunny,vercel,github,curated-fronting,legacy-android-overrides"
+
+    fun fallbackOn(): Boolean = MmkvManager.decodeSettingsString(KEY_FALLBACK) == "1"
+
+    private fun setFallback(on: Boolean) = MmkvManager.encodeSettings(KEY_FALLBACK, if (on) "1" else "")
+
+    /** The server the next start uses: Aether's own Psiphon while it is chosen, else the selected Xray server. */
+    fun startGuid(): String? = if (fallbackOn()) FALLBACK_GUID else V2GetConfigSource.selectedGuid()
+
+    /**
+     * Chooses what the next start connects to, without testing any server. [auto]: the app switches by itself, so a
+     * server that is set aside is left; otherwise the person's choice stays. Only when the list holds no Xray server,
+     * or every one is set aside, Aether's own Psiphon is used. True when Psiphon was chosen.
+     */
+    fun chooseStart(auto: Boolean): Boolean {
+        setFallback(false)
+        val servers = V2GetConfigSource.loadServers()
+        val bad = V2GetHealth.bad()
+        val current = V2GetConfigSource.selectedGuid()
+        val target = when {
+            servers.isEmpty() -> null
+            !auto && current != null -> current
+            current != null && current !in bad -> current
+            else -> servers.firstOrNull { it.guid !in bad }?.guid
+        }
+        if (target != null) {
+            V2GetConfigSource.selectServer(target)
+            return false
+        }
+        return useFallback()
+    }
+
+    private fun useFallback(): Boolean {
+        val base = MmkvManager.decodeSettingsString(KEY_ACTIVE)?.takeIf { it.isNotBlank() } ?: return false
+        val link = psiphonLink(base) ?: return false
+        val profile = ProfileItem.create(EConfigType.SOCKS)
+        profile.remarks = "Aether Psiphon"
+        profile.server = AetherCore.HOST
+        profile.serverPort = AetherCore.socksPort(link).toString()
+        profile.aetherLink = link
+        MmkvManager.encodeServerConfig(FALLBACK_GUID, profile)
+        MmkvManager.setSelectServer(FALLBACK_GUID)
+        setFallback(true)
+        return true
+    }
+
+    /** The command of [base] with Aether's Psiphon switched on: its own bind and psiphon flags replace the old ones. */
+    private fun psiphonLink(base: String): String? {
+        val tokens = mutableListOf<String>()
+        val cli = AetherCore.cliArgsOf(base)
+        if (cli != null) {
+            var i = 0
+            while (i < cli.size) {
+                val t = cli[i]
+                when {
+                    t == "--bind" || t == "--config" -> i += 2
+                    t == "--psiphon" -> i += 1
+                    t.startsWith("--psiphon-") -> i += 2
+                    else -> { tokens += t; i += 1 }
+                }
+            }
+        } else {
+            tokens += listOf("--protocol", "masque", "--scan", "balanced", "--ip", "v4", "--h2")
+            AetherCore.peerOf(base)?.let { tokens += listOf("--peer", it) }
+        }
+        tokens += listOf(
+            "--bind", "127.0.0.1:10820", "--psiphon", "--psiphon-bind", "127.0.0.1:10821",
+            "--psiphon-mode", "auto", "--psiphon-cdn-sets", CDN_SETS, "--psiphon-server-entries", "shipped-list",
+        )
+        return AetherCore.linkFromCommand(tokens.joinToString(" "), "Aether Psiphon", 0)
     }
 }

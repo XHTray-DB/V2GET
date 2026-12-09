@@ -408,7 +408,7 @@ class V2GetMainActivity : HelperBaseComponentActivity() {
             }
             // The server that failed is already set aside: the search runs again and goes on with the servers it has not
             // tried (the next batch), or with the best healthy one it knows.
-            toast(if (dead) "از این سرور ترافیکی رد نمی‌شد؛ سرور بعدی تست می‌شود" else "این سرور کند بود؛ به سرور سریع‌تر می‌رویم")
+            toast(if (dead) "از این سرور ترافیکی رد نمی‌شد؛ به سرور بعدی می‌رویم" else "این سرور کند بود؛ به سرور سریع‌تر می‌رویم")
             com.v2ray.ang.core.LauncherManager.stopService(this@V2GetMainActivity)
             kotlinx.coroutines.delay(1_200L)
             requestStart(auto = true, user = false, forceBest = true)
@@ -436,7 +436,7 @@ class V2GetMainActivity : HelperBaseComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
             checkAndRequestPermission(PermissionType.ACCESS_LOCAL_NETWORK) {}
         }
-        val guid = V2GetConfigSource.selectedGuid() ?: return
+        val guid = com.v2ray.ang.v2get.V2GetAether.startGuid() ?: return
         LauncherManager.startService(this, guid)
     }
 }

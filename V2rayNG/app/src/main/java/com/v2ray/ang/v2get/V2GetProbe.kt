@@ -42,19 +42,34 @@ object V2GetProbe {
         false
     }
 
+    /** The lowest download speed (kilobytes per second) a tunnel may have. */
+    const val MIN_KBPS = 100.0
+
+    private val SPEED_URLS = listOf(
+        "https://speed.cloudflare.com/__down?bytes=%d",
+        "https://cachefly.cachefly.net/10mb.test",
+    )
+
     /**
-     * The download speed through the tunnel in megabits per second, or null when nothing could be downloaded. A free
-     * server is often fast for the first seconds and then slowed down, so a download that lasts six seconds or more is
-     * judged by its last four seconds too, and the lower of the two figures is the answer.
+     * The download speed through the tunnel in kilobytes per second, or null when no address could be downloaded
+     * (that says nothing about the tunnel: [reachable] judges whether it is alive). The download runs until its
+     * end or [deadlineMs]; the figure is everything received divided by the time since the answer began.
      */
-    suspend fun speedMbps(bytes: Int = 12_000_000, deadlineMs: Long = 9_000L): Double? = withContext(Dispatchers.IO) {
+    suspend fun speedKBps(bytes: Int = 12_000_000, deadlineMs: Long = 8_000L): Double? = withContext(Dispatchers.IO) {
+        for (template in SPEED_URLS) {
+            val kbps = download(String.format(template, bytes), deadlineMs)
+            if (kbps != null) return@withContext kbps
+        }
+        null
+    }
+
+    private fun download(url: String, deadlineMs: Long): Double? {
         var conn: HttpURLConnection? = null
-        try {
-            conn = open("https://speed.cloudflare.com/__down?bytes=$bytes", 8_000)
-            if (conn.responseCode != 200) return@withContext null
+        return try {
+            conn = open(url, 8_000)
+            if (conn.responseCode != 200) return null
             val buffer = ByteArray(16 * 1024)
             var total = 0L
-            val samples = ArrayList<Pair<Long, Long>>()
             val start = System.nanoTime()
             val deadline = start + deadlineMs * 1_000_000L
             conn.inputStream.use { input ->
@@ -62,23 +77,11 @@ object V2GetProbe {
                     val n = input.read(buffer)
                     if (n < 0) break
                     total += n
-                    val now = System.nanoTime()
-                    if (samples.isEmpty() || now - samples.last().first >= 250_000_000L) samples += now to total
                 }
             }
-            val end = System.nanoTime()
-            val seconds = (end - start) / 1e9
-            if (total < 20_000L || seconds <= 0.0) return@withContext null
-            val average = total * 8 / 1e6 / seconds
-            if (seconds >= 6.0) {
-                val from = end - 4_000_000_000L
-                val first = samples.firstOrNull { it.first >= from }
-                if (first != null && end > first.first) {
-                    val tail = (total - first.second) * 8 / 1e6 / ((end - first.first) / 1e9)
-                    return@withContext minOf(average, tail)
-                }
-            }
-            average
+            if (total < 2_000L) return null
+            val seconds = maxOf((System.nanoTime() - start) / 1e9, 0.2)
+            total / 1000.0 / seconds
         } catch (e: Exception) {
             null
         } finally {

@@ -325,14 +325,15 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
             _uiState.update { it.copy(connection = V2GetConnection.Disconnected, notice = V2GetNotice.Failure(failure)) }
             return false
         }
-        // A connection the person did not aim at one server picks the best: every server is measured first.
-        // No test of the servers: only the Aether hops get a TCP test, and the fastest one is put in front of the chosen server.
+        // No test of the Xray servers. The Aether hops get a TCP test; a start the app makes by itself takes the next
+        // server that is not set aside. Only without any Xray server left does Aether's own Psiphon serve.
         _uiState.update { it.copy(phase = V2GetPhase.Tcping, detail = "") }
-        withContext<Unit>(Dispatchers.IO) {
+        val psiphon = withContext(Dispatchers.IO) {
             V2GetAether.pickBest(V2GetConfigSource.aetherLinks())
-            Unit
+            V2GetAether.chooseStart(auto)
         }
         _uiState.update { it.copy(phase = V2GetPhase.None, detail = "") }
+        if (psiphon) _uiState.update { it.copy(info = "سرور Xray در دسترس نیست؛ از سایفون خود Aether استفاده می‌شود") }
         _uiState.update { it.copy(servers = V2GetConfigSource.loadServers(), selectedGuid = V2GetConfigSource.selectedGuid()) }
         return beginStart()
     }
@@ -373,16 +374,14 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
     }
 
     /**
-     * Once connected, the tunnel itself is tested: a request through it. When nothing passes twice in a row the server
-     * goes to the bad ones and the screen is asked to switch. The first time, a real download measures the speed
-     * (kept for choosing later); a very slow server is replaced when a clearly better one is known.
+     * Once connected, the tunnel itself is tested: a request through it. A tunnel that passes nothing (twice in a row
+     * later on), or downloads under [V2GetProbe.MIN_KBPS], is set aside and the screen is asked to switch to the next
+     * Xray server. A speed that could not be measured at all says nothing and does not count against the server.
+     * Aether's own Psiphon is not judged: there is nothing left to switch to.
      */
     private fun startTunnelWatch() {
-        if (true) { _uiState.update { it.copy(verifying = false) }; return } // tests of the servers are cancelled
         if (watchJob?.isActive == true) return
-        // An Aether server gets no test at all: the connection is shown as made.
-        val chosen = V2GetConfigSource.loadServers().firstOrNull { it.guid == _uiState.value.selectedGuid }
-        if (chosen?.family == "AETHER") {
+        if (V2GetAether.fallbackOn()) {
             _uiState.update { it.copy(verifying = false) }
             return
         }
@@ -394,30 +393,25 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
             var lastSpeedAt = System.currentTimeMillis()
             try {
                 delay(VERIFY_SETTLE_MS)
-                // The first check decides: a tunnel that passes no traffic, or cannot download even a little, is dropped
-                // at once; the speed is measured and kept, and a very slow server is replaced when a better one is known.
                 var guid = _uiState.value.selectedGuid
-                if (!V2GetProbe.reachable(5_000)) {
+                var up = V2GetProbe.reachable(8_000)
+                if (!up) {
+                    delay(3_000L)
+                    up = V2GetProbe.reachable(8_000)
+                }
+                if (!up) {
                     guid?.let { V2GetHealth.markBad(it) }
                     requestSwitch("dead")
                     return@launch
                 }
-                val mbps = V2GetProbe.speedMbps()
-                if (mbps == null) {
-                    guid?.let { V2GetHealth.markBad(it) }
-                    requestSwitch("dead")
-                    return@launch
-                }
-                guid?.let { V2GetHealth.markSpeed(it, mbps) }
-                // A server that is nearly stopped after its first seconds is set aside at once: the search goes on.
-                if (mbps < VERY_SLOW_MBPS && switchBudget > 0 && guid != null) {
-                    V2GetHealth.markBad(guid)
-                    requestSwitch("slow")
-                    return@launch
-                }
-                if (mbps < SLOW_MBPS && switchBudget > 0 && guid != null && betterAlternative(guid) != null) {
-                    requestSwitch("slow")
-                    return@launch
+                val kbps = V2GetProbe.speedKBps()
+                if (kbps != null) {
+                    guid?.let { V2GetHealth.markSpeed(it, kbps * 8 / 1000.0) }
+                    if (kbps < V2GetProbe.MIN_KBPS && switchBudget > 0 && guid != null) {
+                        V2GetHealth.markBad(guid)
+                        requestSwitch("slow")
+                        return@launch
+                    }
                 }
                 _uiState.update { it.copy(verifying = false) }
                 while (_uiState.value.connection == V2GetConnection.Connected) {
@@ -426,12 +420,11 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
                     guid = _uiState.value.selectedGuid
                     if (V2GetProbe.reachable()) {
                         fails = 0
-                        // A light speed check now and then: a free server that slows down later is dropped after two low readings.
                         if (System.currentTimeMillis() - lastSpeedAt >= SPEED_RECHECK_MS) {
                             lastSpeedAt = System.currentTimeMillis()
-                            val m = V2GetProbe.speedMbps(bytes = 1_500_000, deadlineMs = 4_000L)
-                            if (m != null && guid != null) V2GetHealth.markSpeed(guid, m)
-                            slowStrikes = if (m != null && m < VERY_SLOW_MBPS) slowStrikes + 1 else 0
+                            val k = V2GetProbe.speedKBps(bytes = 1_500_000, deadlineMs = 5_000L)
+                            if (k != null && guid != null) V2GetHealth.markSpeed(guid, k * 8 / 1000.0)
+                            slowStrikes = if (k != null && k < V2GetProbe.MIN_KBPS) slowStrikes + 1 else 0
                             if (slowStrikes >= 2 && switchBudget > 0 && guid != null) {
                                 V2GetHealth.markBad(guid)
                                 requestSwitch("slow")
@@ -767,11 +760,7 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
         private const val VERIFY_SETTLE_MS = 1_000L
         private const val WATCH_INTERVAL_MS = 30_000L
 
-        /** A measured download speed under this (megabits per second) counts as slow. */
-        private const val SLOW_MBPS = 2.0
 
-        /** Under this (about 100 KB/s) a server is dropped, even when no better one is known yet. */
-        private const val VERY_SLOW_MBPS = 0.8
 
         /** The light speed check while connected comes this often. */
         private const val SPEED_RECHECK_MS = 4 * 60 * 1000L

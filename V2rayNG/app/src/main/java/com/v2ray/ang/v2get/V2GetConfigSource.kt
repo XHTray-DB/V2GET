@@ -415,15 +415,17 @@ object V2GetConfigSource {
             LogUtil.e(AppConfig.TAG, "V2GetConfigSource: download failed", e)
         }
         val secondary = secondaryUris()
+        // Read before the early return below: when conf.json and conf2.json are both gone, the Aether servers alone must still serve.
+        val aether = aetherUris()
         // When conf.json cannot be had (missing, 404, no network), conf2.json stands in for it. Only when conf2.json
         // has nothing either does the last good conf.json serve. A file that was emptied on purpose stays empty.
         if (downloadError != null && secondary.isEmpty()) {
             uris = cachedUris()
-            if (uris.isEmpty()) return "دریافت کانفیگ از گیت‌هاب ناموفق بود (و نسخهٔ ذخیره‌شده‌ای وجود ندارد): $downloadError"
+            if (uris.isEmpty() && aether.isEmpty()) return "دریافت کانفیگ از گیت‌هاب ناموفق بود (و نسخهٔ ذخیره‌شده‌ای وجود ندارد): $downloadError"
         }
         val primaryUris = uris
         // The links of conf.json come first; those of conf2.json follow, each server once.
-        uris = (primaryUris + secondary + aetherUris()).distinct()
+        uris = (primaryUris + secondary + aether).distinct()
         if (uris.isEmpty()) {
             // Both files were read and both hold no server: the servers of the older files go with them.
             removeAllServers()

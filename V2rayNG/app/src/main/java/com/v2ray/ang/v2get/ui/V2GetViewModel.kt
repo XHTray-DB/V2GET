@@ -338,6 +338,7 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
     private suspend fun verifyChosenServer() {
         val guid = V2GetConfigSource.selectedGuid() ?: return
         val server = V2GetConfigSource.loadServers().firstOrNull { it.guid == guid } ?: return
+        if (server.family == "AETHER") return
         if ((V2GetHealth.fresh(guid)?.real ?: -1L) > 0L) return
         var ok = true
         _uiState.update { it.copy(phase = V2GetPhase.Tcping) }
@@ -522,7 +523,8 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
      * False when the person cancelled the start.
      */
     private suspend fun measureAndSelect(): Boolean {
-        val servers = V2GetConfigSource.loadServers().filter { it.guid !in V2GetHealth.bad() }
+        // Aether servers run their own core only while connected, so no test can judge them: they are left out of the search.
+        val servers = V2GetConfigSource.loadServers().filter { it.guid !in V2GetHealth.bad() && it.family != "AETHER" }
         if (servers.isEmpty()) return true
         val guids = servers.map { it.guid }
         val family = servers.associate { it.guid to it.family }
@@ -769,7 +771,7 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
         internal const val START_GRACE_MS = 20_000L
 
         /** The kinds of server a TCP connection says nothing about: they speak UDP. */
-        private val TCP_UNTESTABLE = setOf("HYSTERIA2", "WIREGUARD")
+        private val TCP_UNTESTABLE = setOf("HYSTERIA2", "WIREGUARD", "AETHER")
 
         /**
          * The servers worth the real delay test: those whose TCP test answered, and those a TCP test cannot judge.

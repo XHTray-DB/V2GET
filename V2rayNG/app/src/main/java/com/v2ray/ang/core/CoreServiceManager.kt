@@ -205,6 +205,12 @@ object CoreServiceManager {
             kotlinx.coroutines.delay(if (currentConfig?.aetherLink != null) 60_000L else HEALTH_FIRST_MS)
             var failures = 0
             while (isActive && isRunning()) {
+                // An Aether server is never judged: no test, no switching away.
+                if (currentConfig?.aetherLink != null) {
+                    failures = 0
+                    kotlinx.coroutines.delay(HEALTH_OK_EVERY_MS)
+                    continue
+                }
                 // A reload is under way: nothing is judged until it is over.
                 if (isReloading) {
                     failures = 0

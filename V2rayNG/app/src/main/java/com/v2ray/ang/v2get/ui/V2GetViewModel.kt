@@ -372,6 +372,12 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
      */
     private fun startTunnelWatch() {
         if (watchJob?.isActive == true) return
+        // An Aether server gets no test at all: the connection is shown as made.
+        val chosen = V2GetConfigSource.loadServers().firstOrNull { it.guid == _uiState.value.selectedGuid }
+        if (chosen?.family == "AETHER") {
+            _uiState.update { it.copy(verifying = false) }
+            return
+        }
         // The connect page stays up until the first check is done.
         _uiState.update { it.copy(verifying = true) }
         watchJob = viewModelScope.launch {

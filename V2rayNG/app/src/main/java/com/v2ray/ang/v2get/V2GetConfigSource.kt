@@ -86,7 +86,7 @@ object V2GetConfigSource {
      * JSON; a JSON writer's escapes of `&` and `/` are undone first.
      */
     internal fun extractLinks(text: String): List<String> =
-        LINK_URI.findAll(text.replace("\\u0026", "&").replace("\\/", "/")).map { it.value }.distinct().toList()
+        LINK_URI.findAll(text.replace("\\u0026", "&").replace("&amp;", "&").replace("\\/", "/")).map { it.value }.distinct().toList()
 
     /** The profile a link stands for, or null when it is none the app can read. */
     internal fun parseLink(uri: String): ProfileItem? =

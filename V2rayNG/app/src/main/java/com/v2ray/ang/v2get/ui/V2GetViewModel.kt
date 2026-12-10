@@ -395,9 +395,11 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
                 delay(VERIFY_SETTLE_MS)
                 var guid = _uiState.value.selectedGuid
                 var up = V2GetProbe.reachable(8_000)
-                if (!up) {
-                    delay(3_000L)
-                    up = V2GetProbe.reachable(8_000)
+                repeat(2) {
+                    if (!up) {
+                        delay(3_000L)
+                        up = V2GetProbe.reachable(8_000)
+                    }
                 }
                 if (!up) {
                     guid?.let { V2GetHealth.markBad(it) }
@@ -408,7 +410,6 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
                 if (kbps != null) {
                     guid?.let { V2GetHealth.markSpeed(it, kbps * 8 / 1000.0) }
                     if (kbps < V2GetProbe.MIN_KBPS && switchBudget > 0 && guid != null) {
-                        V2GetHealth.markBad(guid)
                         requestSwitch("slow")
                         return@launch
                     }
@@ -425,8 +426,7 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
                             val k = V2GetProbe.speedKBps(bytes = 1_500_000, deadlineMs = 5_000L)
                             if (k != null && guid != null) V2GetHealth.markSpeed(guid, k * 8 / 1000.0)
                             slowStrikes = if (k != null && k < V2GetProbe.MIN_KBPS) slowStrikes + 1 else 0
-                            if (slowStrikes >= 2 && switchBudget > 0 && guid != null) {
-                                V2GetHealth.markBad(guid)
+                            if (slowStrikes >= 3 && switchBudget > 0 && guid != null) {
                                 requestSwitch("slow")
                                 return@launch
                             }
@@ -757,7 +757,7 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
         private const val BATCH_SIZE = 100
         private const val WEAK_BATCH_SIZE = 50
         private const val TCP_BATCH_BUDGET_MS = 8_000L
-        private const val VERIFY_SETTLE_MS = 1_000L
+        private const val VERIFY_SETTLE_MS = 2_500L
         private const val WATCH_INTERVAL_MS = 30_000L
 
 

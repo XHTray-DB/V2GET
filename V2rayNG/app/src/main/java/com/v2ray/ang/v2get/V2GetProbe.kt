@@ -43,7 +43,7 @@ object V2GetProbe {
     }
 
     /** The lowest download speed (kilobytes per second) a tunnel may have. */
-    const val MIN_KBPS = 100.0
+    const val MIN_KBPS = 15.0
 
     private val SPEED_URLS = listOf(
         "https://speed.cloudflare.com/__down?bytes=%d",

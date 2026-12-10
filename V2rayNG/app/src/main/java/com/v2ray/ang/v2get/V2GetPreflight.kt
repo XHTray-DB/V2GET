@@ -151,7 +151,12 @@ object V2GetPreflight {
                 LogUtil.e(AppConfig.TAG, "V2GetPreflight: Aether start failed", e)
                 false
             }
-            if (!started) { AetherCore.stop(); continue }
+            if (!started) {
+                AetherCore.stop()
+                // A missing binary fails the same way for every link: do not wait through the other tries.
+                if (AetherCore.lastErrorIsMissingBinary) break
+                continue
+            }
             if (firstUp == null) firstUp = link
             val socks = AetherCore.socksPort(link)
             progress("تست TCP سرورهای Xray از داخل Aether")

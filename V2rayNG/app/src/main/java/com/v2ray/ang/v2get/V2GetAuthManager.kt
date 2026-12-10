@@ -190,8 +190,8 @@ object V2GetAuthManager {
                 setRequestProperty("Authorization", "Bearer ${session.token}")
                 setRequestProperty("Accept", "application/json")
                 setRequestProperty(APP_VERSION_HEADER, BuildConfig.VERSION_NAME)
-                connectTimeout = 12_000
-                readTimeout = 12_000
+                connectTimeout = 5_000
+                readTimeout = 5_000
             }
             when (val code = conn.responseCode) {
                 HttpURLConnection.HTTP_OK -> {

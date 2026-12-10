@@ -73,50 +73,38 @@ object V2GetPreflight {
         return true
     }
 
+    private const val KEY_OK_AT = "V2GET_LAST_OK_AT"
+    private const val OK_TTL_MS = 6 * 60 * 60 * 1000L
+    private const val CHUNK = 24
+    private const val ENOUGH = 5
+
+    /** A connection came up: for a while the next start skips every test and goes straight to the same hop and server. */
+    fun markOk() = MmkvManager.encodeSettings(KEY_OK_AT, System.currentTimeMillis().toString())
+
+    fun clearOk() = MmkvManager.encodeSettings(KEY_OK_AT, "")
+
     /**
-     * Steps 1 to 3. False when no Aether link carries traffic (the caller then goes on the old way). The chosen
-     * Xray server is selected (the person's own choice stays when it answered and [auto] is false).
+     * True when the next start needs no search: the person pressed connect (not a switch after a failure), the last
+     * connection came up less than six hours ago, and its Aether hop and server are still there and not set aside.
      */
-    suspend fun run(auto: Boolean, progress: (String) -> Unit): Boolean = withContext(Dispatchers.IO) {
-        val links = V2GetConfigSource.aetherLinks()
-        if (links.isEmpty()) return@withContext false
+    fun canSkip(auto: Boolean): Boolean {
+        if (auto) return false
+        val at = MmkvManager.decodeSettingsString(KEY_OK_AT)?.toLongOrNull() ?: return false
+        if (System.currentTimeMillis() - at > OK_TTL_MS) return false
+        val guid = V2GetConfigSource.selectedGuid() ?: return false
+        if (guid in V2GetHealth.bad()) return false
+        return V2GetAether.activeFor(guid) != null
+    }
 
-        progress("تست TCP سرورهای Aether")
-        val ranked = V2GetAether.rank(links).take(AETHER_TRIES)
-        val context = AngApplication.application
-        var socks = -1
-        for ((i, link) in ranked.withIndex()) {
-            progress("اتصال به Aether (${i + 1} از ${ranked.size})")
-            val ok = try {
-                AetherCore.ensure(context, link)
-                socksConnectMs(AetherCore.socksPort(link), PROOF_HOST, PROOF_PORT, PROOF_TIMEOUT_MS) > 0L
-            } catch (e: Exception) {
-                LogUtil.e(AppConfig.TAG, "V2GetPreflight: Aether start failed", e)
-                false
-            }
-            if (ok) {
-                V2GetAether.setActive(link)
-                socks = AetherCore.socksPort(link)
-                break
-            }
-            AetherCore.stop()
-        }
-        if (socks < 0) return@withContext false
-
-        val servers = V2GetConfigSource.loadServers().filter { it.family != "AETHER" }
-        val bad = V2GetHealth.bad()
-        val fresh = V2GetHealth.freshMap()
-        // A switch right after a failure reuses the measurements of the last minutes instead of testing everything again.
-        val needTest = !(auto && servers.any { it.guid !in bad && fresh[it.guid] != null })
-        if (needTest) {
-            progress("تست TCP سرورهای Xray از داخل تونل Aether")
-            val candidates = servers.filter { it.guid !in bad }
-            val good = HashMap<String, Long>()
-            val failed = ArrayList<String>()
-            val gate = Semaphore(SERVER_PARALLEL)
-            withTimeoutOrNull(TOTAL_BUDGET_MS) {
+    /** TCP times through the Aether SOCKS port, in the order of the list, a chunk at a time; stops at [ENOUGH] answers. */
+    private suspend fun testThrough(socks: Int, candidates: List<V2GetServer>): Pair<Map<String, Long>, List<String>> {
+        val good = HashMap<String, Long>()
+        val failed = ArrayList<String>()
+        val gate = Semaphore(SERVER_PARALLEL)
+        withTimeoutOrNull(TOTAL_BUDGET_MS) {
+            for (chunk in candidates.chunked(CHUNK)) {
                 coroutineScope {
-                    candidates.map { s ->
+                    chunk.map { s ->
                         async {
                             val p = MmkvManager.decodeServerConfig(s.guid)
                             val host = p?.server.orEmpty()
@@ -132,17 +120,63 @@ object V2GetPreflight {
                         }
                     }.awaitAll()
                 }
+                if (good.size >= ENOUGH) break
             }
-            // Nothing answered: the tunnel itself is the suspect, so no server is blamed for it.
-            if (good.isNotEmpty()) V2GetHealth.markMany(good, failed) else V2GetHealth.markMany(emptyMap(), emptyList())
-            LogUtil.i(AppConfig.TAG, "V2GetPreflight: ${good.size} of ${candidates.size} Xray servers answered through Aether")
         }
+        return good to failed
+    }
+
+    /**
+     * Aether first (TCP rank of its peers, start, then the Xray servers are tried THROUGH it: that answer is the only
+     * proof it needs, so no extra request). An Aether link through which no server answers is dropped for the next.
+     * False when no Aether link could be started. The chosen server is selected.
+     */
+    suspend fun run(auto: Boolean, progress: (String) -> Unit): Boolean = withContext(Dispatchers.IO) {
+        val links = V2GetConfigSource.aetherLinks()
+        if (links.isEmpty()) return@withContext false
+
+        progress("تست TCP سرورهای Aether")
+        val ranked = V2GetAether.rank(links).take(AETHER_TRIES)
+        val context = AngApplication.application
+        val servers = V2GetConfigSource.loadServers().filter { it.family != "AETHER" }
+        val bad = V2GetHealth.bad()
+        val candidates = servers.filter { it.guid !in bad }
+        var firstUp: String? = null
+        var chosen: String? = null
+        for ((i, link) in ranked.withIndex()) {
+            progress("اتصال به Aether (${i + 1} از ${ranked.size})")
+            val started = try {
+                AetherCore.ensure(context, link); true
+            } catch (e: Exception) {
+                LogUtil.e(AppConfig.TAG, "V2GetPreflight: Aether start failed", e)
+                false
+            }
+            if (!started) { AetherCore.stop(); continue }
+            if (firstUp == null) firstUp = link
+            val socks = AetherCore.socksPort(link)
+            progress("تست TCP سرورهای Xray از داخل Aether")
+            val (good, failed) = testThrough(socks, candidates)
+            LogUtil.i(AppConfig.TAG, "V2GetPreflight: ${good.size} Xray servers answered through Aether")
+            if (good.isNotEmpty()) {
+                V2GetHealth.markMany(good, failed)
+                chosen = link
+                break
+            }
+            AetherCore.stop()
+        }
+        // No Aether link carried a server: none is blamed; the first that started is used as it is.
+        val hop = chosen ?: firstUp ?: return@withContext false
+        if (chosen == null) {
+            try { AetherCore.ensure(context, hop) } catch (e: Exception) { return@withContext false }
+        }
+        V2GetAether.setActive(hop)
 
         val ok = V2GetHealth.freshMap()
         val current = V2GetConfigSource.selectedGuid()
         val pick = when {
             !auto && current != null && ok[current] != null -> current
-            else -> servers.filter { ok[it.guid] != null }.minByOrNull { ok.getValue(it.guid).tcp.takeIf { t -> t > 0L } ?: Long.MAX_VALUE }?.guid
+            else -> servers.filter { ok[it.guid] != null }
+                .minByOrNull { ok.getValue(it.guid).tcp.takeIf { t -> t > 0L } ?: Long.MAX_VALUE }?.guid
         }
         pick?.let { V2GetConfigSource.selectServer(it) }
         true

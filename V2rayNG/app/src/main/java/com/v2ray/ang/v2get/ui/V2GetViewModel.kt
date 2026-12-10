@@ -138,6 +138,7 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
                         // Only a connection that carries traffic counts: only the start-success signal says it came up.
                         if (event == MainServiceEvent.StateStartSuccess) {
                             _uiState.value.selectedGuid?.let { V2GetSettings.setLastGood(it) }
+                            com.v2ray.ang.v2get.V2GetPreflight.markOk()
                         }
                         detectCountry()
                         detectIp()
@@ -146,7 +147,10 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
                         startTunnelWatch()
                     }
                     MainServiceEvent.StateNotRunning, MainServiceEvent.StateStopSuccess, is MainServiceEvent.StateStartFailure -> {
+                        ipJob?.cancel()
+                        _uiState.update { it.copy(ip = "") }
                         if (event is MainServiceEvent.StateStartFailure) {
+                            com.v2ray.ang.v2get.V2GetPreflight.clearOk()
                             _uiState.value.selectedGuid?.let { if (V2GetSettings.lastGood() == it) V2GetSettings.setLastGood("") }
                             // The server that could not start goes to the bad ones.
                             _uiState.value.selectedGuid?.let { V2GetHealth.markBad(it) }
@@ -215,22 +219,29 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
 
     private var ipJob: Job? = null
 
-    /** The public address of the running tunnel, shown under the connect button. One light request, retried a few times. */
+    /**
+     * The public address of the running tunnel, shown under the connect button. This one light request is also the
+     * only sign of life asked of the tunnel: when three tries in a row bring no answer, the server is set aside and
+     * the next one is taken. Aether's own Psiphon is never judged.
+     */
     private fun detectIp() {
-        ipJob?.cancel()
-        _uiState.update { it.copy(ip = "") }
+        if (_uiState.value.ip.isNotBlank() || ipJob?.isActive == true) return
         ipJob = viewModelScope.launch {
-            repeat(4) { attempt ->
-                delay(if (attempt == 0) 2_500L else 4_000L)
+            repeat(3) { attempt ->
+                delay(if (attempt == 0) 1_500L else 3_000L)
                 if (_uiState.value.connection != V2GetConnection.Connected) return@launch
                 val ip = withContext(Dispatchers.IO) {
                     try { com.v2ray.ang.handler.SpeedtestManager.getRemoteIPInfo()?.ipAddress } catch (e: Exception) { null }
-                }
+                } ?: V2GetProbe.publicIp()
                 if (!ip.isNullOrBlank()) {
                     _uiState.update { it.copy(ip = ip) }
                     return@launch
                 }
             }
+            if (V2GetAether.fallbackOn() || _uiState.value.connection != V2GetConnection.Connected) return@launch
+            _uiState.value.selectedGuid?.let { V2GetHealth.markBad(it) }
+            com.v2ray.ang.v2get.V2GetPreflight.clearOk()
+            requestSwitch("dead")
         }
     }
 
@@ -353,7 +364,9 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
         // server that is not set aside. Only without any Xray server left does Aether's own Psiphon serve.
         _uiState.update { it.copy(phase = V2GetPhase.Tcping, detail = "") }
         val psiphon = withContext(Dispatchers.IO) {
-            val ready = com.v2ray.ang.v2get.V2GetPreflight.run(auto) { d -> _uiState.update { it.copy(detail = d) } }
+            // The last connection is trusted for a while: no search, no test, straight to the same hop and server.
+            val ready = com.v2ray.ang.v2get.V2GetPreflight.canSkip(auto) ||
+                com.v2ray.ang.v2get.V2GetPreflight.run(auto) { d -> _uiState.update { it.copy(detail = d) } }
             if (!ready) V2GetAether.pickBest(V2GetConfigSource.aetherLinks())
             V2GetAether.chooseStart(auto)
         }
@@ -398,58 +411,9 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
         _uiState.update { it.copy(phase = V2GetPhase.None, detail = "") }
     }
 
-    /**
-     * Once connected, the tunnel itself is tested: a request through it. A tunnel that passes nothing (twice in a row
-     * later on), or downloads under [V2GetProbe.MIN_KBPS], is set aside and the screen is asked to switch to the next
-     * Xray server. A speed that could not be measured at all says nothing and does not count against the server.
-     * Aether's own Psiphon is not judged: there is nothing left to switch to.
-     */
+    /** No test of the tunnel here: the request for the address (see [detectIp]) is the only check there is. */
     private fun startTunnelWatch() {
-        if (watchJob?.isActive == true) return
-        if (V2GetAether.fallbackOn()) {
-            _uiState.update { it.copy(verifying = false) }
-            return
-        }
-        // The connect page stays up until the first check is done.
-        _uiState.update { it.copy(verifying = true) }
-        watchJob = viewModelScope.launch {
-            var fails = 0
-            try {
-                // Aether may need a while after the connection is up: the tunnel is declared dead only after a long wait.
-                delay(VERIFY_SETTLE_MS)
-                var guid = _uiState.value.selectedGuid
-                var up = false
-                for (attempt in 0 until 4) {
-                    if (attempt > 0) delay(4_000L)
-                    up = V2GetProbe.reachable(8_000)
-                    if (up) break
-                }
-                if (!up) {
-                    guid?.let { V2GetHealth.markBad(it) }
-                    requestSwitch("dead")
-                    return@launch
-                }
-                // No speed test of any kind: it only loads the Aether core. The tunnel is judged by being alive.
-                _uiState.update { it.copy(verifying = false) }
-                while (_uiState.value.connection == V2GetConnection.Connected) {
-                    delay(if (fails > 0) 5_000L else WATCH_INTERVAL_MS)
-                    if (_uiState.value.connection != V2GetConnection.Connected) break
-                    guid = _uiState.value.selectedGuid
-                    if (V2GetProbe.reachable()) {
-                        fails = 0
-                    } else {
-                        fails++
-                        if (fails >= 3 && guid != null) {
-                            V2GetHealth.markBad(guid)
-                            requestSwitch("dead")
-                            return@launch
-                        }
-                    }
-                }
-            } finally {
-                _uiState.update { it.copy(verifying = false) }
-            }
-        }
+        _uiState.update { it.copy(verifying = false) }
     }
 
     private fun requestSwitch(reason: String) {

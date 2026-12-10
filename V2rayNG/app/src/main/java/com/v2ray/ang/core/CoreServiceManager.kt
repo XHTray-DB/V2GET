@@ -200,6 +200,9 @@ object CoreServiceManager {
      */
     private fun startHealthWatch() {
         healthJob?.cancel()
+        // V2GET: no test of the running tunnel at all. It judged servers 8 s after the start, while Aether was still
+        // settling, and moved away from working servers.
+        if (true) return
         healthJob = recoveryScope.launch {
             // An Aether core first finds and checks a gateway, which takes far longer than the 8 s a plain server gets.
             kotlinx.coroutines.delay(if (currentConfig?.aetherLink != null) 60_000L else HEALTH_FIRST_MS)

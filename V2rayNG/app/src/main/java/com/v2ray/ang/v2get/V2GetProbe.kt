@@ -42,6 +42,22 @@ object V2GetProbe {
         false
     }
 
+    /** The address a site sees, from Cloudflare's trace through the tunnel; null when the request fails. */
+    suspend fun publicIp(timeoutMs: Int = 5_000): String? = withContext(Dispatchers.IO) {
+        var conn: HttpURLConnection? = null
+        try {
+            conn = open("https://www.cloudflare.com/cdn-cgi/trace", timeoutMs)
+            if (conn.responseCode != 200) return@withContext null
+            conn.inputStream.bufferedReader().useLines { lines ->
+                lines.firstOrNull { it.startsWith("ip=") }?.substringAfter("ip=")?.trim()?.takeIf { it.isNotEmpty() }
+            }
+        } catch (e: Exception) {
+            null
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
     /** The lowest download speed (kilobytes per second) a tunnel may have. */
     const val MIN_KBPS = 15.0
 

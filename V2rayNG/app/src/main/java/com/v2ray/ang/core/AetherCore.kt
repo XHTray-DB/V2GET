@@ -243,6 +243,10 @@ object AetherCore {
         LogUtil.i(AppConfig.TAG, "AetherCore: ${cmd.drop(1)}")
         val builder = ProcessBuilder(cmd).redirectErrorStream(true).directory(context.filesDir)
         builder.environment()["HOME"] = context.filesDir.absolutePath
+        // Psiphon's console client ships as libpsiphon.so next to libaether.so; the core finds it through this variable.
+        val psiphon = File(context.applicationInfo.nativeLibraryDir, "libpsiphon.so")
+        if (psiphon.exists()) builder.environment()["AETHER_PSIPHON_BIN"] = psiphon.absolutePath
+        else if ("--psiphon" in cmd) throw IllegalStateException("Psiphon core is not in the app (libpsiphon.so)")
         val p = builder.start()
         p.outputStream.close() // no terminal: a prompt reads the end of input and takes its default
         process = p

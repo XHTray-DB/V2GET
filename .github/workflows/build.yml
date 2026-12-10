@@ -117,6 +117,10 @@ jobs:
           test -n "$bin" || { echo "::error::aether binary missing in $name archive"; exit 1; }
           mkdir -p "V2rayNG/app/libs/$abi"
           cp "$bin" "V2rayNG/app/libs/$abi/libaether.so"
+          # Psiphon needs its console client (pt/psiphon-tunnel-core); shipped as libpsiphon.so, AetherCore points the core at it.
+          pt=$(find "$tmp" -type f -name psiphon-tunnel-core | head -n1)
+          test -n "$pt" || { echo "::error::psiphon-tunnel-core missing in $name archive"; exit 1; }
+          cp "$pt" "V2rayNG/app/libs/$abi/libpsiphon.so"
         done
 
     - name: Setup Java

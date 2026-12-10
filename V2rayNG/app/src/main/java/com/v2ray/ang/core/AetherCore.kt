@@ -201,12 +201,45 @@ object AetherCore {
     @Synchronized
     @Throws(Exception::class)
     fun start(context: Context, link: String) {
+        try {
+            startOnce(context, link, false)
+        } catch (e: IllegalStateException) {
+            // Exit right after start-up with custom TLS-fingerprint flags: run once more without them.
+            if (cliArgsOf(link) == null || e.message?.startsWith("Aether core stopped") != true) throw e
+            LogUtil.w(AppConfig.TAG, "AetherCore: retry without TLS fingerprint flags")
+            startOnce(context, link, true)
+        }
+    }
+
+    private val TLS_VALUE_FLAGS = setOf(
+        "--tls-ciphers", "--tls13-ciphers", "--tls-groups", "--tls-key-shares", "--tls-sigalgs", "--tls-cert-compression"
+    )
+    private val TLS_BOOL_FLAGS = setOf(
+        "--disable-grease", "--enable-ech-grease", "--disable-session-ticket", "--disable-extension-permutation"
+    )
+
+    internal fun stripTls(args: List<String>): List<String> {
+        val out = mutableListOf<String>()
+        var i = 0
+        while (i < args.size) {
+            val a = args[i]
+            when {
+                a in TLS_VALUE_FLAGS -> i += 2
+                a in TLS_BOOL_FLAGS -> i += 1
+                else -> { out += a; i += 1 }
+            }
+        }
+        return out
+    }
+
+    private fun startOnce(context: Context, link: String, plain: Boolean) {
         stop()
         tail.clear()
         runningLink = link
         val bin = File(context.applicationInfo.nativeLibraryDir, BIN)
         if (!bin.exists()) throw IllegalStateException("Aether core is not in the app ($BIN)")
-        val cmd = listOf(bin.absolutePath) + buildArgs(link, File(context.filesDir, "aether.toml").absolutePath)
+        val built = buildArgs(link, File(context.filesDir, "aether.toml").absolutePath)
+        val cmd = listOf(bin.absolutePath) + if (plain) stripTls(built) else built
         LogUtil.i(AppConfig.TAG, "AetherCore: ${cmd.drop(1)}")
         val builder = ProcessBuilder(cmd).redirectErrorStream(true).directory(context.filesDir)
         builder.environment()["HOME"] = context.filesDir.absolutePath
@@ -217,8 +250,8 @@ object AetherCore {
             try {
                 p.inputStream.bufferedReader().forEachLine {
                     LogUtil.d(AppConfig.TAG, "aether: $it")
-                    tail.addLast(it.take(200))
-                    while (tail.size > 12) tail.pollFirst()
+                    tail.addLast(it.take(300))
+                    while (tail.size > 20) tail.pollFirst()
                 }
             } catch (_: Exception) {
             }
@@ -238,7 +271,7 @@ object AetherCore {
         while (System.currentTimeMillis() < end) {
             if (exited(p)) {
                 Thread.sleep(300) // the reader thread takes the last lines
-                val why = tail.joinToString(" | ").takeLast(500)
+                val why = tail.joinToString(" | ").takeLast(900)
                 throw IllegalStateException("Aether core stopped (code ${p.exitValue()})" + if (why.isNotBlank()) ": $why" else "")
             }
             try {

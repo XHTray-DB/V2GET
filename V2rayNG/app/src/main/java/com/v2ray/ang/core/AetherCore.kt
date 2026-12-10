@@ -32,7 +32,7 @@ object AetherCore {
     private const val READY_WAIT_MS = 10_000L
 
     /** A command line scans, connects and starts Psiphon through the tunnel: it gets far longer to open its port. */
-    private const val CLI_READY_WAIT_MS = 45_000L
+    private const val CLI_READY_WAIT_MS = 120_000L
 
     /** The query parameter of a link made from a command line: its flags, one after the other, split by [CLI_SEP]. */
     private const val CLI_PARAM = "cli"
@@ -291,7 +291,9 @@ object AetherCore {
                 Thread.sleep(250)
             }
         }
-        LogUtil.w(AppConfig.TAG, "AetherCore: proxy not open yet, going on")
+        val why = tail.joinToString(" | ").takeLast(900)
+        LogUtil.w(AppConfig.TAG, "AetherCore: port $port not open after ${waitMs / 1000}s: $why")
+        throw IllegalStateException("Aether port $port did not open in ${waitMs / 1000}s" + if (why.isNotBlank()) ": $why" else " (no output)")
     }
 
     @Synchronized

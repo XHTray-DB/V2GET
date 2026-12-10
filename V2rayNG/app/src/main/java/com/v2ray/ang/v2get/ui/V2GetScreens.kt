@@ -171,6 +171,10 @@ fun ConnectTab(
         StatusCard(connection, state.phase)
         Spacer(Modifier.height(18.dp))
         PowerButton(connection, onToggle)
+        if (connection == V2GetConnection.Connected && state.ip.isNotBlank()) {
+            Spacer(Modifier.height(8.dp))
+            Text("IP: ${state.ip}", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = V2G.Ink)
+        }
         Spacer(Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Pill(protocolText, V2G.Surface, V2G.Ink, mono = true)

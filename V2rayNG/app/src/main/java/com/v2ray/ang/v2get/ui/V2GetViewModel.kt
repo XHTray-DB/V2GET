@@ -55,6 +55,8 @@ data class V2GetUiState(
     /** The traffic of the running connection: what it has used and its speed. */
     val live: V2GetTraffic.Live = V2GetTraffic.Live(),
     val phase: V2GetPhase = V2GetPhase.None,
+    /** The address a site sees while connected (asked through the tunnel); blank until known. */
+    val ip: String = "",
     val connection: V2GetConnection = V2GetConnection.Disconnected,
     val notice: V2GetNotice? = null,
     val servers: List<V2GetServer> = emptyList(),
@@ -138,6 +140,7 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
                             _uiState.value.selectedGuid?.let { V2GetSettings.setLastGood(it) }
                         }
                         detectCountry()
+                        detectIp()
                         startLivePolling()
                         startBackgroundTests()
                         startTunnelWatch()
@@ -204,6 +207,27 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
                 if (code != null) {
                     withContext(Dispatchers.IO) { V2GetConfigSource.saveCountry(guid, code) }
                     _uiState.update { it.copy(servers = V2GetConfigSource.loadServers()) }
+                    return@launch
+                }
+            }
+        }
+    }
+
+    private var ipJob: Job? = null
+
+    /** The public address of the running tunnel, shown under the connect button. One light request, retried a few times. */
+    private fun detectIp() {
+        ipJob?.cancel()
+        _uiState.update { it.copy(ip = "") }
+        ipJob = viewModelScope.launch {
+            repeat(4) { attempt ->
+                delay(if (attempt == 0) 2_500L else 4_000L)
+                if (_uiState.value.connection != V2GetConnection.Connected) return@launch
+                val ip = withContext(Dispatchers.IO) {
+                    try { com.v2ray.ang.handler.SpeedtestManager.getRemoteIPInfo()?.ipAddress } catch (e: Exception) { null }
+                }
+                if (!ip.isNullOrBlank()) {
+                    _uiState.update { it.copy(ip = ip) }
                     return@launch
                 }
             }
@@ -390,41 +414,32 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
         _uiState.update { it.copy(verifying = true) }
         watchJob = viewModelScope.launch {
             var fails = 0
-            var lastSpeedAt = System.currentTimeMillis()
             try {
+                // Aether may need a while after the connection is up: the tunnel is declared dead only after a long wait.
                 delay(VERIFY_SETTLE_MS)
                 var guid = _uiState.value.selectedGuid
-                var up = V2GetProbe.reachable(8_000)
-                repeat(2) {
-                    if (!up) {
-                        delay(3_000L)
-                        up = V2GetProbe.reachable(8_000)
-                    }
+                var up = false
+                for (attempt in 0 until 4) {
+                    if (attempt > 0) delay(4_000L)
+                    up = V2GetProbe.reachable(8_000)
+                    if (up) break
                 }
                 if (!up) {
                     guid?.let { V2GetHealth.markBad(it) }
                     requestSwitch("dead")
                     return@launch
                 }
-                val kbps = V2GetProbe.speedKBps()
-                if (kbps != null) {
-                    guid?.let { V2GetHealth.markSpeed(it, kbps * 8 / 1000.0) }
-                }
+                // No speed test of any kind: it only loads the Aether core. The tunnel is judged by being alive.
                 _uiState.update { it.copy(verifying = false) }
                 while (_uiState.value.connection == V2GetConnection.Connected) {
-                    delay(if (fails > 0) 3_000L else WATCH_INTERVAL_MS)
+                    delay(if (fails > 0) 5_000L else WATCH_INTERVAL_MS)
                     if (_uiState.value.connection != V2GetConnection.Connected) break
                     guid = _uiState.value.selectedGuid
                     if (V2GetProbe.reachable()) {
                         fails = 0
-                        if (System.currentTimeMillis() - lastSpeedAt >= SPEED_RECHECK_MS) {
-                            lastSpeedAt = System.currentTimeMillis()
-                            val k = V2GetProbe.speedKBps(bytes = 1_500_000, deadlineMs = 5_000L)
-                            if (k != null && guid != null) V2GetHealth.markSpeed(guid, k * 8 / 1000.0)
-                        }
                     } else {
                         fails++
-                        if (fails >= 2 && guid != null) {
+                        if (fails >= 3 && guid != null) {
                             V2GetHealth.markBad(guid)
                             requestSwitch("dead")
                             return@launch
@@ -749,12 +764,10 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
         private const val WEAK_BATCH_SIZE = 50
         private const val TCP_BATCH_BUDGET_MS = 8_000L
         private const val VERIFY_SETTLE_MS = 2_500L
-        private const val WATCH_INTERVAL_MS = 30_000L
+        private const val WATCH_INTERVAL_MS = 60_000L
 
 
 
-        /** The light speed check while connected comes this often. */
-        private const val SPEED_RECHECK_MS = 4 * 60 * 1000L
 
         /** Below this heap class (in MB) a phone is treated as weak and runs no background tests. */
         private const val WEAK_DEVICE_MEMORY_CLASS_MB = 192

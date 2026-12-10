@@ -77,6 +77,11 @@ object LauncherManager {
 
     @Throws(Exception::class)
     private fun startContextService(context: Context) {
+        // A required update: nothing starts, from whatever entry, until the build is replaced.
+        com.v2ray.ang.v2get.V2GetForceUpdate.pendingInfo()?.let {
+            it.show(context)
+            error("برای ادامه، برنامه را به‌روزرسانی کنید")
+        }
         // Note: isRunning check is removed here to avoid loading Native libraries in the UI process.
         // The check is performed in CoreServiceManager when the service starts in the daemon process.
 

@@ -102,6 +102,11 @@ class V2GetMainActivity : HelperBaseComponentActivity() {
             finish()
             return
         }
+        // A required update that is written down holds even offline: the update screen comes first.
+        com.v2ray.ang.v2get.V2GetForceUpdate.pendingInfo()?.let {
+            it.show(this)
+            return
+        }
         // An account the panel refused earlier (found by a report in the background, say) is shown at once.
         V2GetBlock.pending()?.let {
             V2GetBlock.show(this, it)
@@ -123,11 +128,16 @@ class V2GetMainActivity : HelperBaseComponentActivity() {
     private fun checkAccount() {
         lifecycleScope.launch {
             val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.v2ray.ang.v2get.V2GetForceUpdate.checkRemote()
                 V2GetAuthManager.flushPending()
                 V2GetAuthManager.syncAccount()
             }
             when (result) {
-                is V2GetAuthManager.SyncResult.UpdateRequired -> result.info.show(this@V2GetMainActivity)
+                is V2GetAuthManager.SyncResult.UpdateRequired -> {
+                    // A tunnel that is still up from an older build is ended too.
+                    LauncherManager.stopService(this@V2GetMainActivity)
+                    result.info.show(this@V2GetMainActivity)
+                }
                 is V2GetAuthManager.SyncResult.Blocked -> V2GetBlock.show(this@V2GetMainActivity, result.reason)
                 is V2GetAuthManager.SyncResult.Ok -> {
                     // The panel's announcement came with the answer, and the figures may call for a warning.

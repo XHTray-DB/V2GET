@@ -165,6 +165,7 @@ object V2GetAuthManager {
                 SyncResult.UpdateRequired(V2GetUpdateInfo.parse(conn.errorStream?.bufferedReader()?.use { it.readText() }))
             } else {
                 if (code == 200) {
+                    V2GetForceUpdate.panelAnsweredOk()
                     val root = com.google.gson.JsonParser.parseString(conn.inputStream.bufferedReader().use { it.readText() }).asJsonObject
                     V2GetNotices.saveAnnouncement(root.get("announcement"))
                 }
@@ -180,6 +181,14 @@ object V2GetAuthManager {
 
     /** GET /api/v1/user/account: the usage figures, checked against the panel. Blocking. */
     fun syncAccount(): SyncResult {
+        val result = syncAccountOnline()
+        if (result is SyncResult.UpdateRequired) return result
+        // A demand that stands (the panel's earlier 426, or version.json) holds when the panel cannot be reached,
+        // refuses, or says nothing about the version: only the panel's own "fine" lifted it before this point.
+        return V2GetForceUpdate.pendingInfo()?.let { SyncResult.UpdateRequired(it) } ?: result
+    }
+
+    private fun syncAccountOnline(): SyncResult {
         val session = V2GetSession.load()
             ?: return if (V2GetGuest.active()) guestSync() else SyncResult.Unauthorized
         if (!apiBase().startsWith("https://", ignoreCase = true)) return SyncResult.Failed("آدرس سرور HTTPS نیست")
@@ -195,6 +204,7 @@ object V2GetAuthManager {
             }
             when (val code = conn.responseCode) {
                 HttpURLConnection.HTTP_OK -> {
+                    V2GetForceUpdate.panelAnsweredOk()
                     val root = JsonParser.parseString(conn.inputStream.bufferedReader().use { it.readText() }).asJsonObject
                     val fresh = storeFigures(session, root.obj("user"))
                     // The panel's announcement to every account, or none: what is there now replaces what was kept.

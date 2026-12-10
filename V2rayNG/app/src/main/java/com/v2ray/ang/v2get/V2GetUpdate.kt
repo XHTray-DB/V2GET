@@ -16,7 +16,9 @@ data class V2GetUpdateInfo(val version: String, val url: String, val notes: Stri
                 null
             }
             fun text(name: String) = root?.get(name)?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
-            return V2GetUpdateInfo(text("latest_version"), text("update_url"), text("notes"))
+            val info = V2GetUpdateInfo(text("latest_version"), text("update_url").ifBlank { V2GetForceUpdate.RELEASES_URL }, text("notes"))
+            V2GetForceUpdate.rememberFromPanel(info) // the demand outlives the network
+            return info
         }
     }
 

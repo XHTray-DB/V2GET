@@ -196,6 +196,16 @@ fun AppSnackbarHost(
                     shape = RoundedCornerShape(ToastCornerRadius),
                     color = bgColor,
                     shadowElevation = 0.dp,
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        androidx.compose.ui.graphics.Brush.linearGradient(
+                            listOf(
+                                androidx.compose.ui.graphics.Color.White.copy(alpha = 0.38f),
+                                androidx.compose.ui.graphics.Color.White.copy(alpha = 0.06f),
+                                androidx.compose.ui.graphics.Color.White.copy(alpha = 0.18f),
+                            )
+                        ),
+                    ),
                 ) {
                     Row(
                         modifier = Modifier.padding(

@@ -120,6 +120,7 @@ object NotificationManager {
 
         mBuilder = NotificationCompat.Builder(service, channelId)
             .setSmallIcon(R.drawable.ic_stat_name)
+            .setColor(0xFF1C1F26.toInt())
             // V2GET: the notification is the app's own, named and drawn as V2GET; the server stays a sub-line.
             .setContentTitle(service.getString(R.string.app_name))
             // The name of the configuration is never shown: only the place the tunnel exits in, once it is known.

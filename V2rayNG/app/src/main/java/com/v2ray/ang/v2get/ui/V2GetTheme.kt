@@ -34,6 +34,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -48,7 +50,7 @@ import androidx.compose.ui.unit.sp
 import com.v2ray.ang.R
 
 /**
- * The pearl-and-pink palette of the V2GET screens, taken from the Luminescent Prism Glass design, with a dark
+ * The black-glass palette of the V2GET screens (frosted glass in the light mode), with a dark
  * variant for a phone in dark mode. The colors that carry text, icons and surfaces follow [dark]; the brand
  * colors that sit under white text (the gradients, the connect button) keep one value in both modes.
  *
@@ -62,34 +64,36 @@ object V2G {
 
     private fun pick(light: Long, night: Long) = Color(if (dark) night else light)
 
-    // Brand colors, the same in both modes: white text and icons sit on them.
-    val Pink = Color(0xFFFF758F)
-    val RoseDeep = Color(0xFFA8334E)
-    val HotDeep = Color(0xFFE20476)
-    val MagentaDeep = Color(0xFFB5005D)
+    // Brand colors, the same in both modes: white text and icons sit on them. A cool "glass blue" accent.
+    val Pink = Color(0xFF6AB0FF) // the accent (the name is kept: many screens use it)
+    val RoseDeep = Color(0xFF2F6FE0)
+    val HotDeep = Color(0xFF3C82F0)
+    val MagentaDeep = Color(0xFF2859B8)
     val Green = Color(0xFF10B981)
-    val Border = Color(0x26FF758F)
 
-    // Text, icon and surface colors, lightened for the dark palette so that they stay readable on it.
-    val Rose get() = pick(0xFFA8334E, 0xFFFF9DB2)
-    val Magenta get() = pick(0xFFB5005D, 0xFFFF7BBD)
-    val Hot get() = pick(0xFFE20476, 0xFFFF5BA5)
-    val Pearl get() = pick(0xFFFDF8FF, 0xFF15111B)
-    val Lilac get() = pick(0xFFF2EBFF, 0xFF30263F)
-    val LilacSoft get() = pick(0xFFF7F1FF, 0xFF271F33)
-    val PinkSoft get() = pick(0xFFFFE3E9, 0xFF402230)
-    val Ink get() = pick(0xFF1D192E, 0xFFF3ECF7)
-    val Muted get() = pick(0xFF7A6B70, 0xFFB9ADBB)
-    val GreenSoft get() = pick(0xFFD9F7EC, 0xFF11382D)
+    /** The hairline rim of glass: white on black glass, dark on frosted glass. */
+    val Border get() = pick(0x240B1220, 0x2EFFFFFF)
+
+    // Text, icon and surface colors.
+    val Rose get() = pick(0xFF1F5FBF, 0xFF9CCBFF)
+    val Magenta get() = pick(0xFF1F5FBF, 0xFF8FC2FF)
+    val Hot get() = pick(0xFF2F6FE0, 0xFF6AB0FF)
+    val Pearl get() = pick(0xFFEEF1F6, 0xFF08090C)
+    val Lilac get() = pick(0xFFE3E7EF, 0xFF242832)
+    val LilacSoft get() = pick(0xFFEDF0F6, 0xFF1A1D25)
+    val PinkSoft get() = pick(0xFFE1EAF8, 0xFF1D2431)
+    val Ink get() = pick(0xFF0F1218, 0xFFF2F4F8)
+    val Muted get() = pick(0xFF68707F, 0xFF9AA1AF)
+    val GreenSoft get() = pick(0xFFD9F7EC, 0xFF0F2E26)
     val Error get() = pick(0xFFBA1A1A, 0xFFFFB4AB)
     val Amber get() = pick(0xFF805521, 0xFFF3C987)
     val AmberSoft get() = pick(0xFFFFEFD9, 0xFF3B2D17)
 
-    /** The face of cards, chips and bars: white in the light palette, a deep violet-grey in the dark one. */
-    val Surface get() = pick(0xFFFFFFFF, 0xFF211A2B)
+    /** The face of chips and bars: white in the light palette, black glass in the dark one. */
+    val Surface get() = pick(0xFFFFFFFF, 0xFF14161C)
 
     /** The inner face of the connect button's ring. */
-    val ButtonFace get() = pick(0xFFFFE9F0, 0xFF2C2036)
+    val ButtonFace get() = pick(0xFFE9EDF4, 0xFF1A1D25)
 
     val BrandBrush: Brush = Brush.horizontalGradient(listOf(RoseDeep, HotDeep, MagentaDeep))
     val SoftBrandBrush: Brush = Brush.horizontalGradient(listOf(Pink, HotDeep))
@@ -111,28 +115,45 @@ fun V2GetThemeHost(rtl: Boolean = true, content: @Composable () -> Unit) {
     )
 }
 
-/** The pearl-to-pink wash behind every V2GET screen, and its violet night counterpart. */
+/** The wash behind every V2GET screen: black glass with two soft cool glows (frosted silver in the light mode). */
 @Composable
-fun Modifier.v2getBackground(): Modifier = background(
-    Brush.verticalGradient(
-        if (V2G.dark) listOf(Color(0xFF1C1324), Color(0xFF15111B), Color(0xFF1A1120))
-        else listOf(Color(0xFFFFEFF4), Color(0xFFFDF8FF), Color(0xFFFCEEF5))
+fun Modifier.v2getBackground(): Modifier = this
+    .background(
+        Brush.verticalGradient(
+            if (V2G.dark) listOf(Color(0xFF0B0D12), Color(0xFF07080B), Color(0xFF0A0C11))
+            else listOf(Color(0xFFF4F6FA), Color(0xFFE9EDF3), Color(0xFFF1F3F8))
+        )
     )
-)
+    .drawBehind {
+        val a = if (V2G.dark) 0.20f else 0.16f
+        drawCircle(
+            Brush.radialGradient(listOf(Color(0xFF4C8DFF).copy(alpha = a), Color.Transparent), center = Offset(size.width * 0.15f, size.height * 0.08f), radius = size.width * 0.9f),
+            radius = size.width * 0.9f, center = Offset(size.width * 0.15f, size.height * 0.08f),
+        )
+        drawCircle(
+            Brush.radialGradient(listOf(Color(0xFF7A6BFF).copy(alpha = a * 0.7f), Color.Transparent), center = Offset(size.width * 0.95f, size.height * 0.85f), radius = size.width * 0.8f),
+            radius = size.width * 0.8f, center = Offset(size.width * 0.95f, size.height * 0.85f),
+        )
+    }
 
-/** A white glass card with the soft pink hairline and shadow every panel in the design shares. */
+/** A glass card (iOS 26 style): translucent body with a soft top sheen and a bright hairline rim. */
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(24.dp),
+    shape: Shape = RoundedCornerShape(26.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val dark = V2G.dark
+    val body = if (dark) listOf(Color.White.copy(alpha = 0.12f), Color.White.copy(alpha = 0.05f), Color.White.copy(alpha = 0.07f))
+    else listOf(Color.White.copy(alpha = 0.92f), Color.White.copy(alpha = 0.70f), Color.White.copy(alpha = 0.78f))
+    val rim = if (dark) listOf(Color.White.copy(alpha = 0.34f), Color.White.copy(alpha = 0.06f), Color.White.copy(alpha = 0.16f))
+    else listOf(Color.White, Color(0x1A0B1220), Color.White.copy(alpha = 0.9f))
     Column(
         modifier = modifier
-            .shadow(6.dp, shape, ambientColor = V2G.Pink.copy(alpha = 0.25f), spotColor = V2G.Pink.copy(alpha = 0.25f))
+            .then(if (dark) Modifier else Modifier.shadow(10.dp, shape, ambientColor = Color(0x330B1220), spotColor = Color(0x330B1220)))
             .clip(shape)
-            .background(V2G.Surface.copy(alpha = 0.94f))
-            .border(1.dp, V2G.Border, shape),
+            .background(Brush.verticalGradient(body))
+            .border(1.dp, Brush.linearGradient(rim), shape),
         content = content,
     )
 }
@@ -177,7 +198,7 @@ fun V2GetTopBar(connected: Boolean, onOpenAccount: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(V2G.Surface.copy(alpha = 0.85f))
+            .background(V2G.Surface.copy(alpha = 0.55f))
             .statusBarsPadding()
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,

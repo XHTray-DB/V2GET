@@ -453,7 +453,7 @@ private fun PowerButton(connection: V2GetConnection, onToggle: () -> Unit) {
                 .size(260.dp)
                 .shadow(18.dp, CircleShape, ambientColor = V2G.Pink, spotColor = V2G.Hot)
                 .clip(CircleShape)
-                .background(Brush.linearGradient(listOf(Color(0xFFFF9AAE), V2G.HotDeep)))
+                .background(Brush.linearGradient(listOf(Color(0xFF9CCBFF), V2G.HotDeep)))
                 .padding(10.dp)
                 .clip(CircleShape)
                 .background(Brush.radialGradient(listOf(V2G.Surface, V2G.ButtonFace)))

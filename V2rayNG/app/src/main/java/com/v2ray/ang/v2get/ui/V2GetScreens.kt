@@ -132,7 +132,6 @@ fun ConnectTab(
     val connected = connection == V2GetConnection.Connected
     val server = state.servers.firstOrNull { it.guid == state.selectedGuid } ?: state.servers.firstOrNull()
     val serverName = server?.let { serverTitles(state.servers)[it.guid] } ?: stringResource(R.string.v2get_server_name)
-    val protocolText = server?.protocol?.takeIf { it.isNotBlank() } ?: stringResource(R.string.v2get_protocol_value)
 
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
@@ -177,7 +176,6 @@ fun ConnectTab(
         }
         Spacer(Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Pill(protocolText, V2G.Surface, V2G.Ink, mono = true)
             Pill(
                 stringResource(
                     when (connection) {
@@ -576,7 +574,7 @@ fun ServersTab(state: V2GetUiState, onConnect: (String) -> Unit, onDisconnect: (
                     .clickable { filter = null }
                     .padding(horizontal = 16.dp, vertical = 8.dp),
             )
-            if (families.size > 1) families.forEach { family ->
+            if (false) families.forEach { family ->
                 val on = filter == family
                 Text(
                     familyLabel(family),
@@ -622,15 +620,6 @@ fun ServersTab(state: V2GetUiState, onConnect: (String) -> Unit, onDisconnect: (
                             )
                         }
                         if (index == 0) Pill(stringResource(R.string.v2get_servers_recommended), V2G.PinkSoft, V2G.Rose)
-                    }
-                    Spacer(Modifier.height(14.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(V2G.LilacSoft).padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(stringResource(R.string.v2get_servers_protocol), fontSize = 12.sp, color = V2G.Muted)
-                        Spacer(Modifier.width(8.dp))
-                        Pill(server.protocol.ifBlank { stringResource(R.string.v2get_protocol_value) }, V2G.Surface, V2G.Rose, mono = true)
                     }
                     Spacer(Modifier.height(14.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {

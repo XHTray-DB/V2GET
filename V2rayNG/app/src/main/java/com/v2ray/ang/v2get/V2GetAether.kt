@@ -75,8 +75,7 @@ object V2GetAether {
     fun setActive(link: String) = MmkvManager.encodeSettings(KEY_ACTIVE, link)
 
     /** The active hop for the server [guid]; only the servers of the V2Get list are chained. */
-    fun activeFor(guid: String?): String? =
-        if (V2GetConfigSource.isV2GetGuid(guid)) MmkvManager.decodeSettingsString(KEY_ACTIVE)?.takeIf { it.isNotBlank() } else null
+    fun activeFor(guid: String?): String? = null // no chain: an Aether server is the whole tunnel
 
     /** Adds the SOCKS outbound of the Aether core and points the main outbound's dialer at it. */
     fun chain(guid: String, config: V2rayConfig) {

@@ -164,10 +164,11 @@ class V2GetMainActivity : HelperBaseComponentActivity() {
         val context = LocalContext.current
         // The exact reason of a failure stays on screen in a dialog until it is closed.
         var errorText by remember { mutableStateOf<String?>(null) }
+        var quotaDialog by remember { mutableStateOf(false) }
         LaunchedEffect(state.notice) {
             when (val notice = state.notice) {
                 null -> return@LaunchedEffect
-                V2GetNotice.QuotaExhausted -> context.toast(context.getString(R.string.v2get_quota_exhausted))
+                V2GetNotice.QuotaExhausted -> quotaDialog = true
                 V2GetNotice.Expired -> context.toast(context.getString(R.string.v2get_subscription_expired))
                 is V2GetNotice.StartFailure -> {
                     // Zero-Drop: another server is tried before the person is told; the dialog comes when none is left.
@@ -178,6 +179,25 @@ class V2GetMainActivity : HelperBaseComponentActivity() {
                 is V2GetNotice.Blocked -> V2GetBlock.show(context, notice.reason)
             }
             viewModel.noticeShown()
+        }
+        if (quotaDialog) {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                AlertDialog(
+                    onDismissRequest = { quotaDialog = false },
+                    title = { Text("حجم رایگان تمام شد") },
+                    text = {
+                        Text(
+                            "حجم یک‌گیگابایتی رایگان شما به پایان رسید.\n\n" +
+                                "برای خرید اکانت پولی (بدون محدودیت) به آیدی تلگرام @axis_developer پیام بدهید، " +
+                                "یا صبر کنید تا حجم رایگان شما دوباره شارژ شود."
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { quotaDialog = false; openSupport(context) }) { Text("خرید اکانت از تلگرام") }
+                    },
+                    dismissButton = { TextButton(onClick = { quotaDialog = false }) { Text("صبر می‌کنم") } },
+                )
+            }
         }
         errorText?.let { text ->
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {

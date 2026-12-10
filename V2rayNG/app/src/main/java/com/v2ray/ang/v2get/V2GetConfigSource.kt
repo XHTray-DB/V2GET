@@ -409,31 +409,11 @@ object V2GetConfigSource {
      */
     fun refreshProfile(): String? {
         if (isPaid()) return refreshPaid()
-        var uris: List<String> = emptyList()
-        var downloadError: String? = null
-        try {
-            uris = extractLinks(download())
-        } catch (e: Exception) {
-            downloadError = "${e.javaClass.simpleName}: ${e.message.orEmpty()}"
-            LogUtil.e(AppConfig.TAG, "V2GetConfigSource: download failed", e)
-        }
-        val secondary = secondaryUris()
-        // Read before the early return below: when conf.json and conf2.json are both gone, the Aether servers alone must still serve.
-        val aether = aetherUris() // kept apart: Aether is the hop in front of a server, never a server of the list
-        // When conf.json cannot be had (missing, 404, no network), conf2.json stands in for it. Only when conf2.json
-        // has nothing either does the last good conf.json serve. A file that was emptied on purpose stays empty.
-        if (downloadError != null && secondary.isEmpty()) {
-            uris = cachedUris()
-            if (uris.isEmpty()) return "دریافت کانفیگ از گیت‌هاب ناموفق بود (و نسخهٔ ذخیره‌شده‌ای وجود ندارد): $downloadError"
-        }
-        val primaryUris = uris
-        // The links of conf.json come first; those of conf2.json follow, each server once.
-        uris = (primaryUris + secondary).distinct()
-        if (uris.isEmpty()) {
-            // Both files were read and both hold no server: the servers of the older files go with them.
-            removeAllServers()
-            return "در فایل‌های conf.json و conf2.json هیچ کانفیگی نیست."
-        }
+        // The servers are the Aether links of config-a.js (each names its Psiphon region); no Xray list, no chain.
+        val downloadError: String? = null
+        val primaryUris: List<String> = emptyList()
+        val uris = aetherUris()
+        if (uris.isEmpty()) return "تنظیمات اتصال در دسترس نیست. اینترنت را بررسی کنید و دوباره امتحان کنید."
 
         val built = LinkedHashMap<String, Pair<V2GetServer, ProfileItem>>()
         var parseError: String? = null
@@ -459,7 +439,10 @@ object V2GetConfigSource {
             stale.forEach { MmkvManager.tryRemoveServer(it) }
             MmkvManager.encodeSettings(KEY_SERVERS, encodeServers(built.values.map { it.first }))
             // A server that left the file takes its measured country with it.
-            saveCountries(loadCountries().filterKeys { it in built })
+            val regions = built.values.mapNotNull { (server, profile) ->
+                profile.aetherLink?.let { AetherCore.regionOf(it) }?.let { server.guid to it }
+            }.toMap()
+            saveCountries(loadCountries().filterKeys { it in built } + regions)
             val chosen = MmkvManager.decodeSettingsString(KEY_SELECTED)
             val selected = if (chosen != null && chosen in built) chosen else built.keys.first()
             MmkvManager.encodeSettings(KEY_SELECTED, selected)

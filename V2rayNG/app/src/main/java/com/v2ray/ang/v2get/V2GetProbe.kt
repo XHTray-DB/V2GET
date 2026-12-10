@@ -42,20 +42,31 @@ object V2GetProbe {
         false
     }
 
-    /** The address a site sees, from Cloudflare's trace through the tunnel; null when the request fails. */
-    suspend fun publicIp(timeoutMs: Int = 5_000): String? = withContext(Dispatchers.IO) {
-        var conn: HttpURLConnection? = null
-        try {
-            conn = open("https://www.cloudflare.com/cdn-cgi/trace", timeoutMs)
-            if (conn.responseCode != 200) return@withContext null
-            conn.inputStream.bufferedReader().useLines { lines ->
-                lines.firstOrNull { it.startsWith("ip=") }?.substringAfter("ip=")?.trim()?.takeIf { it.isNotEmpty() }
+    /** The address a site sees. Several plain endpoints, through the HTTP and then the SOCKS port; null when none answers. */
+    suspend fun publicIp(timeoutMs: Int = 8_000): String? = withContext(Dispatchers.IO) {
+        val port = SettingsManager.getSocksPort()
+        val proxies = listOf(
+            Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", SettingsManager.getHttpPort())),
+            Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", port)),
+        )
+        val urls = listOf("https://api.ipify.org", "https://www.cloudflare.com/cdn-cgi/trace", "https://ifconfig.me/ip")
+        for (proxy in proxies) for (url in urls) {
+            var conn: HttpURLConnection? = null
+            try {
+                conn = (URL(url).openConnection(proxy) as HttpURLConnection).apply {
+                    connectTimeout = timeoutMs; readTimeout = timeoutMs; useCaches = false
+                }
+                if (conn.responseCode != 200) continue
+                val body = conn.inputStream.bufferedReader().readText()
+                val ip = body.lineSequence().map { it.trim() }.firstOrNull { it.startsWith("ip=") }?.substringAfter("ip=")
+                    ?: body.trim().takeIf { !it.contains(' ') && !it.contains('<') }
+                if (!ip.isNullOrBlank() && ip.length in 7..45) return@withContext ip
+            } catch (e: Exception) {
+            } finally {
+                conn?.disconnect()
             }
-        } catch (e: Exception) {
-            null
-        } finally {
-            conn?.disconnect()
         }
+        null
     }
 
     /** The lowest download speed (kilobytes per second) a tunnel may have. */

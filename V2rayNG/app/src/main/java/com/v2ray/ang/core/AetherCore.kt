@@ -52,6 +52,10 @@ object AetherCore {
         }
     }
 
+    /** The Psiphon region (two letters, like `DE`) a link asks for; null when it names none. */
+    internal fun regionOf(link: String): String? =
+        cliArgsOf(link)?.let { flagValue(it, "--psiphon-region") }?.trim()?.uppercase()?.takeIf { it.length == 2 }
+
     private fun flagValue(args: List<String>, flag: String): String? {
         val i = args.indexOf(flag)
         return if (i >= 0 && i < args.lastIndex) args[i + 1] else null
@@ -119,7 +123,7 @@ object AetherCore {
             ?: listOf("masque", "wg", "gool", "mim").firstOrNull { "--$it" in tokens }
             ?: "masque"
         val shown = name.ifBlank {
-            flagValue(tokens, "--psiphon-region")?.let { "Aether $it" } ?: "Aether CLI ${index + 1}"
+            flagValue(tokens, "--psiphon-region")?.uppercase() ?: "V2GET ${index + 1}"
         }
         val query = buildString {
             append(CLI_PARAM).append('=').append(URLEncoder.encode(tokens.joinToString(CLI_SEP.toString()), "UTF-8"))

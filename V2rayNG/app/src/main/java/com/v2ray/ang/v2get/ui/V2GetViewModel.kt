@@ -227,21 +227,18 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
     private fun detectIp() {
         if (_uiState.value.ip.isNotBlank() || ipJob?.isActive == true) return
         ipJob = viewModelScope.launch {
-            repeat(3) { attempt ->
-                delay(if (attempt == 0) 1_500L else 3_000L)
+            // Aether opens its Psiphon tunnel slowly: ask every few seconds for about two minutes. No judgement is made.
+            repeat(30) { attempt ->
+                delay(if (attempt == 0) 1_500L else 4_000L)
                 if (_uiState.value.connection != V2GetConnection.Connected) return@launch
-                val ip = withContext(Dispatchers.IO) {
+                val ip = V2GetProbe.publicIp() ?: withContext(Dispatchers.IO) {
                     try { com.v2ray.ang.handler.SpeedtestManager.getRemoteIPInfo()?.ipAddress } catch (e: Exception) { null }
-                } ?: V2GetProbe.publicIp()
+                }
                 if (!ip.isNullOrBlank()) {
                     _uiState.update { it.copy(ip = ip) }
                     return@launch
                 }
             }
-            if (V2GetAether.fallbackOn() || _uiState.value.connection != V2GetConnection.Connected) return@launch
-            _uiState.value.selectedGuid?.let { V2GetHealth.markBad(it) }
-            com.v2ray.ang.v2get.V2GetPreflight.clearOk()
-            requestSwitch("dead")
         }
     }
 
@@ -360,18 +357,8 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
             _uiState.update { it.copy(connection = V2GetConnection.Disconnected, notice = V2GetNotice.Failure(failure)) }
             return false
         }
-        // No test of the Xray servers. The Aether hops get a TCP test; a start the app makes by itself takes the next
-        // server that is not set aside. Only without any Xray server left does Aether's own Psiphon serve.
-        _uiState.update { it.copy(phase = V2GetPhase.Tcping, detail = "") }
-        val psiphon = withContext(Dispatchers.IO) {
-            // The last connection is trusted for a while: no search, no test, straight to the same hop and server.
-            val ready = com.v2ray.ang.v2get.V2GetPreflight.canSkip(auto) ||
-                com.v2ray.ang.v2get.V2GetPreflight.run(auto) { d -> _uiState.update { it.copy(detail = d) } }
-            if (!ready) V2GetAether.pickBest(V2GetConfigSource.aetherLinks())
-            V2GetAether.chooseStart(auto)
-        }
-        _uiState.update { it.copy(phase = V2GetPhase.None, detail = "") }
-        if (psiphon) _uiState.update { it.copy(info = "سرور Xray در دسترس نیست؛ از سایفون خود Aether استفاده می‌شود") }
+        // The servers are Aether links: nothing is tested, the chosen one (or the next that is not set aside) is started.
+        withContext(Dispatchers.IO) { V2GetAether.chooseStart(auto) }
         _uiState.update { it.copy(servers = V2GetConfigSource.loadServers(), selectedGuid = V2GetConfigSource.selectedGuid()) }
         return beginStart()
     }

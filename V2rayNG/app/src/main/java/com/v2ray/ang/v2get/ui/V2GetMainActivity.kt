@@ -394,6 +394,7 @@ class V2GetMainActivity : HelperBaseComponentActivity() {
         viewModel.cancelStart()
         viewModel.stopRequested()
         com.v2ray.ang.core.LauncherManager.stopService(this)
+        com.v2ray.ang.core.AetherCore.stop()
         viewModel.refresh()
     }
 

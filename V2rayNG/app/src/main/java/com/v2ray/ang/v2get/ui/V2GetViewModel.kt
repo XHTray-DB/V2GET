@@ -329,7 +329,8 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
         // server that is not set aside. Only without any Xray server left does Aether's own Psiphon serve.
         _uiState.update { it.copy(phase = V2GetPhase.Tcping, detail = "") }
         val psiphon = withContext(Dispatchers.IO) {
-            V2GetAether.pickBest(V2GetConfigSource.aetherLinks())
+            val ready = com.v2ray.ang.v2get.V2GetPreflight.run(auto) { d -> _uiState.update { it.copy(detail = d) } }
+            if (!ready) V2GetAether.pickBest(V2GetConfigSource.aetherLinks())
             V2GetAether.chooseStart(auto)
         }
         _uiState.update { it.copy(phase = V2GetPhase.None, detail = "") }
@@ -389,7 +390,6 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
         _uiState.update { it.copy(verifying = true) }
         watchJob = viewModelScope.launch {
             var fails = 0
-            var slowStrikes = 0
             var lastSpeedAt = System.currentTimeMillis()
             try {
                 delay(VERIFY_SETTLE_MS)
@@ -409,10 +409,6 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
                 val kbps = V2GetProbe.speedKBps()
                 if (kbps != null) {
                     guid?.let { V2GetHealth.markSpeed(it, kbps * 8 / 1000.0) }
-                    if (kbps < V2GetProbe.MIN_KBPS && switchBudget > 0 && guid != null) {
-                        requestSwitch("slow")
-                        return@launch
-                    }
                 }
                 _uiState.update { it.copy(verifying = false) }
                 while (_uiState.value.connection == V2GetConnection.Connected) {
@@ -425,11 +421,6 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
                             lastSpeedAt = System.currentTimeMillis()
                             val k = V2GetProbe.speedKBps(bytes = 1_500_000, deadlineMs = 5_000L)
                             if (k != null && guid != null) V2GetHealth.markSpeed(guid, k * 8 / 1000.0)
-                            slowStrikes = if (k != null && k < V2GetProbe.MIN_KBPS) slowStrikes + 1 else 0
-                            if (slowStrikes >= 3 && switchBudget > 0 && guid != null) {
-                                requestSwitch("slow")
-                                return@launch
-                            }
                         }
                     } else {
                         fails++

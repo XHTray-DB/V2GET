@@ -57,6 +57,23 @@ object V2GetAether {
         return chosen
     }
 
+    /** The links by the TCP time of their peer, fastest first; links that scan (no peer) and silent ones come last. */
+    fun rank(links: List<String>): List<String> {
+        if (links.isEmpty()) return emptyList()
+        val pool = Executors.newFixedThreadPool(minOf(links.size, 8))
+        return try {
+            val timed = links.map { link -> link to pool.submit(Callable { AetherCore.peerOf(link)?.let { tcpMs(it) } ?: -1L }) }
+                .map { (l, f) -> l to f.get() }
+            timed.filter { it.second > 0L }.sortedBy { it.second }.map { it.first } +
+                timed.filter { it.second <= 0L && AetherCore.peerOf(it.first) == null }.map { it.first } +
+                timed.filter { it.second <= 0L && AetherCore.peerOf(it.first) != null }.map { it.first }
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    fun setActive(link: String) = MmkvManager.encodeSettings(KEY_ACTIVE, link)
+
     /** The active hop for the server [guid]; only the servers of the V2Get list are chained. */
     fun activeFor(guid: String?): String? =
         if (V2GetConfigSource.isV2GetGuid(guid)) MmkvManager.decodeSettingsString(KEY_ACTIVE)?.takeIf { it.isNotBlank() } else null
@@ -99,7 +116,12 @@ object V2GetAether {
             servers.isEmpty() -> null
             !auto && current != null -> current
             current != null && current !in bad -> current
-            else -> servers.firstOrNull { it.guid !in bad }?.guid
+            else -> {
+                val fresh = V2GetHealth.freshMap()
+                servers.filter { it.guid !in bad && fresh[it.guid] != null }
+                    .minByOrNull { fresh.getValue(it.guid).tcp.takeIf { t -> t > 0L } ?: Long.MAX_VALUE }?.guid
+                    ?: servers.firstOrNull { it.guid !in bad }?.guid
+            }
         }
         if (target != null) {
             V2GetConfigSource.selectServer(target)

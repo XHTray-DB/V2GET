@@ -174,10 +174,28 @@ object AetherCore {
         return args
     }
 
+    @Volatile private var runningLink: String? = null
+
+    /** Starts the core for [link] unless it is already running for that very link (the preflight starts it first). */
+    @Synchronized
+    @Throws(Exception::class)
+    fun ensure(context: Context, link: String) {
+        val p = process
+        if (p != null && runningLink == link && !exited(p)) {
+            try {
+                Socket().use { it.connect(InetSocketAddress(HOST, socksPort(link)), 500) }
+                return
+            } catch (_: Exception) {
+            }
+        }
+        start(context, link)
+    }
+
     @Synchronized
     @Throws(Exception::class)
     fun start(context: Context, link: String) {
         stop()
+        runningLink = link
         val bin = File(context.applicationInfo.nativeLibraryDir, BIN)
         if (!bin.exists()) throw IllegalStateException("Aether core is not in the app ($BIN)")
         val cmd = listOf(bin.absolutePath) + buildArgs(link, File(context.filesDir, "aether.toml").absolutePath)
@@ -227,5 +245,6 @@ object AetherCore {
             }
         }
         process = null
+        runningLink = null
     }
 }

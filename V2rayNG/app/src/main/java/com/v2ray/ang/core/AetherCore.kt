@@ -180,6 +180,9 @@ object AetherCore {
 
     @Volatile private var runningLink: String? = null
 
+    /** The last lines the core printed: they say why it stopped, and go into the error text. */
+    private val tail = java.util.concurrent.ConcurrentLinkedDeque<String>()
+
     /** Starts the core for [link] unless it is already running for that very link (the preflight starts it first). */
     @Synchronized
     @Throws(Exception::class)
@@ -199,6 +202,7 @@ object AetherCore {
     @Throws(Exception::class)
     fun start(context: Context, link: String) {
         stop()
+        tail.clear()
         runningLink = link
         val bin = File(context.applicationInfo.nativeLibraryDir, BIN)
         if (!bin.exists()) throw IllegalStateException("Aether core is not in the app ($BIN)")
@@ -211,7 +215,11 @@ object AetherCore {
         process = p
         thread(isDaemon = true, name = "aether-log") {
             try {
-                p.inputStream.bufferedReader().forEachLine { LogUtil.d(AppConfig.TAG, "aether: $it") }
+                p.inputStream.bufferedReader().forEachLine {
+                    LogUtil.d(AppConfig.TAG, "aether: $it")
+                    tail.addLast(it.take(200))
+                    while (tail.size > 12) tail.pollFirst()
+                }
             } catch (_: Exception) {
             }
         }
@@ -228,7 +236,11 @@ object AetherCore {
     private fun waitReady(p: Process, port: Int, waitMs: Long) {
         val end = System.currentTimeMillis() + waitMs
         while (System.currentTimeMillis() < end) {
-            if (exited(p)) throw IllegalStateException("Aether core stopped (code ${p.exitValue()})")
+            if (exited(p)) {
+                Thread.sleep(300) // the reader thread takes the last lines
+                val why = tail.joinToString(" | ").takeLast(500)
+                throw IllegalStateException("Aether core stopped (code ${p.exitValue()})" + if (why.isNotBlank()) ": $why" else "")
+            }
             try {
                 Socket().use { it.connect(InetSocketAddress(HOST, port), 300) }
                 return
@@ -244,6 +256,9 @@ object AetherCore {
         process?.let {
             try {
                 it.destroy()
+                // The next start binds the same ports: wait (up to 3 s) until this one is gone.
+                var waited = 0
+                while (!exited(it) && waited < 3_000) { Thread.sleep(100); waited += 100 }
             } catch (e: Exception) {
                 LogUtil.e(AppConfig.TAG, "AetherCore: stop failed", e)
             }

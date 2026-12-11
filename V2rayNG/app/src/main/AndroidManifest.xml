@@ -94,6 +94,10 @@
             android:launchMode="singleTask"
             android:theme="@style/AppThemeDayNight.NoActionBar" />
         <activity
+            android:name=".v2get.ui.V2GetAdActivity"
+            android:exported="false"
+            android:theme="@style/AppThemeDayNight.NoActionBar" />
+        <activity
             android:name=".v2get.ui.V2GetUpdateActivity"
             android:exported="false"
             android:launchMode="singleTask"

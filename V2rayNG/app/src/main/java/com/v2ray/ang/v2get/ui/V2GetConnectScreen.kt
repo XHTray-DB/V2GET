@@ -33,6 +33,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.alpha
 import com.v2ray.ang.core.AetherCore
+import com.v2ray.ang.v2get.V2GetGuest
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -94,6 +95,23 @@ fun DailyUsageBar(session: V2GetSession?, modifier: Modifier = Modifier) {
                     else "باقی‌مانده: ${V2GetQuota.formatBytes(V2GetQuota.remainingBytes(session))}",
                     fontSize = 11.sp, color = V2G.Muted,
                 )
+            }
+            // A guest may watch an ad to get the day's quota back, a few times a day (the panel sets how many).
+            val adContext = androidx.compose.ui.platform.LocalContext.current
+            if (guest && V2GetGuest.adAvailable()) {
+                Spacer(Modifier.height(12.dp))
+                Box(
+                    Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(23.dp)).background(V2G.BrandBrush)
+                        .clickable(role = Role.Button) {
+                            adContext.startActivity(android.content.Intent(adContext, V2GetAdActivity::class.java))
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "تماشای تبلیغ و ریست حجم (${V2GetGuest.adResetsLeft()} بار باقی‌مانده امروز)",
+                        color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                    )
+                }
             }
         }
     }

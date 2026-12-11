@@ -94,6 +94,45 @@ object V2GetGuest {
         MmkvManager.encodeSettings(KEY_USED, used)
     }
 
+    private const val KEY_AD_ON = "V2GET_GUEST_AD_ON"
+    private const val KEY_AD_SECONDS = "V2GET_GUEST_AD_SECONDS"
+    private const val KEY_AD_MAX = "V2GET_GUEST_AD_MAX"
+    private const val KEY_AD_DAY = "V2GET_GUEST_AD_DAY"
+    private const val KEY_AD_COUNT = "V2GET_GUEST_AD_COUNT"
+
+    /** What the panel says about the rewarded ad: whether it is on, how long to watch, how many resets a day. */
+    fun setAd(enabled: Boolean, seconds: Int, maxPerDay: Int) {
+        MmkvManager.encodeSettings(KEY_AD_ON, enabled)
+        MmkvManager.encodeSettings(KEY_AD_SECONDS, seconds.toLong())
+        MmkvManager.encodeSettings(KEY_AD_MAX, maxPerDay.toLong())
+    }
+
+    fun adSeconds(): Int = MmkvManager.decodeSettingsLong(KEY_AD_SECONDS, 15L).toInt().coerceIn(5, 60)
+
+    /** How many more times today this guest may watch an ad to get the day's quota back; 0 when the ad is off. */
+    @Synchronized
+    fun adResetsLeft(): Int {
+        if (!MmkvManager.decodeSettingsBool(KEY_AD_ON, false)) return 0
+        val max = MmkvManager.decodeSettingsLong(KEY_AD_MAX, 0L).toInt()
+        val done = if (MmkvManager.decodeSettingsString(KEY_AD_DAY) == LocalDate.now().toString()) {
+            MmkvManager.decodeSettingsLong(KEY_AD_COUNT, 0L).toInt()
+        } else 0
+        return (max - done).coerceAtLeast(0)
+    }
+
+    fun adAvailable(): Boolean = active() && adResetsLeft() > 0
+
+    /** The ad was watched: today's use starts again from zero, and the reset is counted against the day's few. */
+    @Synchronized
+    fun resetUsage() {
+        val today = LocalDate.now().toString()
+        val done = if (MmkvManager.decodeSettingsString(KEY_AD_DAY) == today) MmkvManager.decodeSettingsLong(KEY_AD_COUNT, 0L) else 0L
+        MmkvManager.encodeSettings(KEY_AD_DAY, today)
+        MmkvManager.encodeSettings(KEY_AD_COUNT, done + 1)
+        MmkvManager.encodeSettings(KEY_DAY, today)
+        MmkvManager.encodeSettings(KEY_USED, 0L)
+    }
+
     /** The guest as a session, so the screens and the quota check treat it like an account with the quota the panel set. */
     fun session(): V2GetSession =
         V2GetSession(token = "", username = "guest", quotaBytes = limitBytes(), usedBytes = usedToday(), expiresAt = "")

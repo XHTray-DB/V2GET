@@ -727,6 +727,9 @@ button:disabled{opacity:.5}
 <div class="card">
 <label>حداکثر دستگاه هر حساب (۰ = نامحدود)</label><input id="s-dev" type="number" min="0">
 <label>حجم روزانه کاربر مهمان (GB، ۰ = نامحدود)</label><input id="s-guest" type="number" min="0" step="0.5" dir="ltr">
+<label>تبلیغ مهمان: کد HTML شبکه‌ی تبلیغاتی (خالی = غیرفعال)</label><textarea id="s-adhtml" rows="5" dir="ltr"></textarea>
+<label>مدت تماشای تبلیغ (ثانیه، ۵ تا ۶۰)</label><input id="s-adsec" type="number" min="5" max="60" dir="ltr">
+<label>حداکثر ریست حجم با تبلیغ در روز برای هر مهمان (۰ = خاموش)</label><input id="s-adres" type="number" min="0" max="20" dir="ltr">
 <div class="btns"><button id="s-save">ذخیره</button></div>
 <div class="muted">با ورود دستگاه جدید، قدیمی‌ترین نشست‌ها خارج می‌شوند. برای هر کاربر می‌توانید مقدار جدا هم بدهید (داخل برگه کاربر).</div>
 </div>
@@ -890,6 +893,7 @@ function load() {
     S.users = d.users || []; S.devs = d.userDevices || {}; S.release = d.release; S.ann = d.announcement; S.maxDevices = d.maxDevices || 0; S.guestCount = d.guestCount || 0; S.guestQuotaGB = d.guestQuotaGB === undefined ? 1 : d.guestQuotaGB;
     renderStats(); renderUsers(); renderRelease(); renderAnn();
     $("s-dev").value = S.maxDevices; $("s-guest").value = S.guestQuotaGB;
+    var ad = d.guestAd || {}; $("s-adhtml").value = ad.html || ""; $("s-adsec").value = ad.seconds || 15; $("s-adres").value = ad.resets === undefined ? 3 : ad.resets;
   });
 }
 function patch(u, p, ok) {
@@ -1038,7 +1042,7 @@ $("a-save").onclick = function () {
   api("/api/v1/admin/announcement", { text: $("a-text").value, url: $("a-url").value.trim() }).then(function () { say("اعلان فعال شد"); return load(); }).catch(fail);
 };
 $("a-clear").onclick = function () { api("/api/v1/admin/announcement", { clear: true }).then(function () { say("اعلان برداشته شد"); return load(); }).catch(fail); };
-$("s-save").onclick = function () { api("/api/v1/admin/settings", { maxDevices: Number($("s-dev").value) || 0, guestQuotaGB: Number($("s-guest").value) || 0 }).then(function () { say("ذخیره شد"); return load(); }).catch(fail); };
+$("s-save").onclick = function () { api("/api/v1/admin/settings", { maxDevices: Number($("s-dev").value) || 0, guestQuotaGB: Number($("s-guest").value) || 0, guestAdHtml: $("s-adhtml").value, guestAdSeconds: Number($("s-adsec").value) || 15, guestAdResets: Number($("s-adres").value) || 0 }).then(function () { say("ذخیره شد"); return load(); }).catch(fail); };
 if (secret) { $("secret").value = secret; enter(); }
 </script>
 </body>
@@ -1113,6 +1117,21 @@ async function adminSettings(request, env) {
     if (!Number.isFinite(gb) || gb < 0 || gb > 10000) return json({ error: "invalid_quota" }, 400);
     await putSetting(env, "guest_quota_gb", Math.round(gb * 100) / 100);
   }
+  if (body.guestAdHtml !== undefined) {
+    const html = String(body.guestAdHtml);
+    if (html.length > 8000) return json({ error: "ad_too_long" }, 400);
+    await putSetting(env, "guest_ad_html", html);
+  }
+  if (body.guestAdSeconds !== undefined) {
+    const n = Math.floor(Number(body.guestAdSeconds));
+    if (!Number.isFinite(n) || n < 5 || n > 60) return json({ error: "invalid_ad_seconds" }, 400);
+    await putSetting(env, "guest_ad_seconds", n);
+  }
+  if (body.guestAdResets !== undefined) {
+    const n = Math.floor(Number(body.guestAdResets));
+    if (!Number.isFinite(n) || n < 0 || n > 20) return json({ error: "invalid_ad_resets" }, 400);
+    await putSetting(env, "guest_ad_resets", n);
+  }
   return json({ ok: true });
 }
 
@@ -1154,6 +1173,7 @@ async function adminUsers(request, env, nowMs) {
     users,
     maxDevices: Number(await getSetting(env, "max_devices")) || 0,
     guestQuotaGB: (await guestQuotaBytes(env)) / 1024 ** 3,
+    guestAd: await guestAdConfig(env),
     guestCount: guestRow ? Number(guestRow.c) : 0,
     userDevices,
     release: await getRelease(env),
@@ -1191,6 +1211,27 @@ async function guestQuotaBytes(env) {
   return Number.isFinite(gb) && gb >= 0 ? Math.round(gb * 1024 ** 3) : 1024 ** 3;
 }
 
+/** The rewarded ad of a guest: the admin's ad-network HTML (served at /ad), how long to watch, resets per day. */
+async function guestAdConfig(env) {
+  const html = String((await getSetting(env, "guest_ad_html")) || "");
+  const secs = Number(await getSetting(env, "guest_ad_seconds"));
+  const rawResets = await getSetting(env, "guest_ad_resets");
+  const resets = rawResets === null || rawResets === "" ? 3 : Math.max(0, Math.min(20, Math.floor(Number(rawResets)) || 0));
+  return { html, seconds: Number.isFinite(secs) && secs >= 5 ? Math.min(60, Math.floor(secs)) : 15, resets };
+}
+
+/** GET /ad: the page the app shows in its ad screen; it holds only the admin's ad code. */
+async function adPage(env) {
+  const { html } = await guestAdConfig(env);
+  const page =
+    '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+    "<style>html,body{margin:0;min-height:100%;background:#0b0f1a;color:#fff}body{display:flex;justify-content:center;align-items:center}</style>" +
+    "</head><body>" + html + "</body></html>";
+  return new Response(page, {
+    headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" },
+  });
+}
+
 /**
  * POST /api/v1/guest/ping: a guest app asks for the announcement, the guest limit and whether it must update. This
  * answer writes nothing. Only {register:true}, which the app sends once per install, writes the guest's IP and phone
@@ -1212,9 +1253,11 @@ async function guestPing(request, env, nowMs) {
       registered = true;
     }
   }
+  const ad = await guestAdConfig(env);
   return json({
     ok: true,
     registered,
+    guestAd: { enabled: ad.html.trim() !== "" && ad.resets > 0, seconds: ad.seconds, resets: ad.resets },
     guestQuotaBytes: await guestQuotaBytes(env),
     announcement: await announcementFor(request, env),
   });
@@ -1305,6 +1348,7 @@ export default {
     } catch (error) {
       return json({ error: "db_unavailable", detail: String((error && error.message) || error) }, 500);
     }
+    if (path === "/ad" && request.method === "GET") return adPage(env);
     if (path === "/api/v1/auth/login" && request.method === "POST") return login(request, env, nowMs);
     if (path === "/api/v1/admin/user" && request.method === "POST") return adminUser(request, env, nowMs);
     if (path === "/api/v1/admin/release" && request.method === "POST") return adminRelease(request, env, nowMs);

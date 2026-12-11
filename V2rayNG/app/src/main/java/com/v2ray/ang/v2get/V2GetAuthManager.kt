@@ -181,6 +181,13 @@ object V2GetAuthManager {
                     val root = com.google.gson.JsonParser.parseString(conn.inputStream.bufferedReader().use { it.readText() }).asJsonObject
                     V2GetNotices.saveAnnouncement(root.get("announcement"))
                     root.get("guestQuotaBytes")?.takeIf { it.isJsonPrimitive }?.let { runCatching { V2GetGuest.setLimitBytes(it.asLong) } }
+                    root.get("guestAd")?.takeIf { it.isJsonObject }?.asJsonObject?.let { ad ->
+                        V2GetGuest.setAd(
+                            enabled = ad.get("enabled")?.takeIf { it.isJsonPrimitive }?.asBoolean == true,
+                            seconds = ad.get("seconds")?.takeIf { it.isJsonPrimitive }?.asInt ?: 15,
+                            maxPerDay = ad.get("resets")?.takeIf { it.isJsonPrimitive }?.asInt ?: 0,
+                        )
+                    }
                     if (root.get("registered")?.takeIf { it.isJsonPrimitive }?.asBoolean == true) V2GetGuest.markRegistered()
                     V2GetGuest.markSynced()
                 }

@@ -153,6 +153,7 @@ const SCHEMA = [
     username TEXT NOT NULL DEFAULT '',
     ip TEXT NOT NULL DEFAULT '',
     version TEXT NOT NULL DEFAULT '',
+    model TEXT NOT NULL DEFAULT '',
     first_seen INTEGER NOT NULL,
     last_seen INTEGER NOT NULL,
     hits INTEGER NOT NULL DEFAULT 1
@@ -170,7 +171,10 @@ let schemaReady = null;
 /** Creates the tables once per Worker instance; a table that exists costs no row. */
 function ensureSchema(env) {
   if (!schemaReady) {
-    schemaReady = env.DB.batch(SCHEMA.map((sql) => env.DB.prepare(sql))).catch((error) => {
+    schemaReady = env.DB.batch(SCHEMA.map((sql) => env.DB.prepare(sql)))
+      // A database made before phone models were kept gets the column; where it exists the statement just fails.
+      .then(() => env.DB.prepare("ALTER TABLE device_log ADD COLUMN model TEXT NOT NULL DEFAULT ''").run().catch(() => null))
+      .catch((error) => {
       schemaReady = null;
       throw error;
     });
@@ -212,16 +216,31 @@ function tooMany() {
   return json({ error: "too_many_requests" }, 429);
 }
 
-/** Writes the device's latest IP; an unchanged IP is rewritten at most every ten minutes, so a busy app costs few writes. */
-async function recordDevice(env, id, username, ip, version, nowMs) {
+/**
+ * Writes the device's IP and phone model. A guest ("g:" id) is written once, the first time: later pings change
+ * nothing. A session is rewritten only when its IP or model changed, or at most every ten minutes.
+ */
+async function recordDevice(env, id, username, ip, version, nowMs, model) {
+  const m = String(model || "").replace(/[^\x20-\x7e]/g, "").trim().slice(0, 64);
+  const v = String(version || "").slice(0, 24);
   try {
+    if (id.startsWith("g:")) {
+      await env.DB.prepare(
+        "INSERT OR IGNORE INTO device_log (id, username, ip, version, model, first_seen, last_seen, hits) VALUES (?, ?, ?, ?, ?, ?, ?, 1)",
+      )
+        .bind(id, username, ip.slice(0, 64), v, m, nowMs, nowMs)
+        .run();
+      return;
+    }
     await env.DB.prepare(
-      "INSERT INTO device_log (id, username, ip, version, first_seen, last_seen, hits) VALUES (?, ?, ?, ?, ?, ?, 1) " +
-        "ON CONFLICT(id) DO UPDATE SET ip = excluded.ip, version = excluded.version, last_seen = excluded.last_seen, " +
-        "hits = device_log.hits + 1 " +
-        "WHERE device_log.ip != excluded.ip OR device_log.last_seen < excluded.last_seen - 600000",
+      "INSERT INTO device_log (id, username, ip, version, model, first_seen, last_seen, hits) VALUES (?, ?, ?, ?, ?, ?, ?, 1) " +
+        "ON CONFLICT(id) DO UPDATE SET ip = excluded.ip, version = excluded.version, " +
+        "model = CASE WHEN excluded.model != '' THEN excluded.model ELSE device_log.model END, " +
+        "last_seen = excluded.last_seen, hits = device_log.hits + 1 " +
+        "WHERE device_log.ip != excluded.ip OR device_log.last_seen < excluded.last_seen - 600000 " +
+        "OR (excluded.model != '' AND device_log.model != excluded.model)",
     )
-      .bind(id, username, ip.slice(0, 64), String(version || "").slice(0, 24), nowMs, nowMs)
+      .bind(id, username, ip.slice(0, 64), v, m, nowMs, nowMs)
       .run();
   } catch (error) {
     // The log is a help: a failure of it never stops a request.
@@ -436,7 +455,7 @@ async function login(request, env, nowMs) {
   // Nothing is deleted when nothing failed: a row that is not there costs nothing to leave alone.
   if (failRow) statements.push(env.DB.prepare("DELETE FROM login_fails WHERE username = ?").bind(username));
   await env.DB.batch(statements);
-  await recordDevice(env, "s:" + tokenId.slice(0, 16), username, ip, request.headers.get("X-App-Version"), nowMs);
+  await recordDevice(env, "s:" + tokenId.slice(0, 16), username, ip, request.headers.get("X-App-Version"), nowMs, request.headers.get("X-Device-Model"));
 
   return json({
     success: true,
@@ -695,11 +714,6 @@ button:disabled{opacity:.5}
 </div>
 </div>
 
-<div id="p-guests" hidden>
-<div class="card"><div class="muted" id="g-sum">در حال بارگذاری...</div><div class="btns"><button class="alt sm" id="g-ref">تازه‌سازی</button></div></div>
-<div id="g-list"></div>
-</div>
-
 <div id="p-ann" hidden>
 <div class="card">
 <div class="muted" id="a-now"></div>
@@ -712,6 +726,7 @@ button:disabled{opacity:.5}
 <div id="p-set" hidden>
 <div class="card">
 <label>حداکثر دستگاه هر حساب (۰ = نامحدود)</label><input id="s-dev" type="number" min="0">
+<label>حجم روزانه کاربر مهمان (GB، ۰ = نامحدود)</label><input id="s-guest" type="number" min="0" step="0.5" dir="ltr">
 <div class="btns"><button id="s-save">ذخیره</button></div>
 <div class="muted">با ورود دستگاه جدید، قدیمی‌ترین نشست‌ها خارج می‌شوند. برای هر کاربر می‌توانید مقدار جدا هم بدهید (داخل برگه کاربر).</div>
 </div>
@@ -728,7 +743,7 @@ var $ = function (id) { return document.getElementById(id); };
 var GIB = 1073741824;
 var secret = "";
 try { secret = sessionStorage.getItem("s") || ""; } catch (e) {}
-var S = { users: [], devs: {}, release: null, ann: null, maxDevices: 0, filter: "all", q: "", tab: "users" };
+var S = { users: [], devs: {}, release: null, ann: null, maxDevices: 0, guests: [], guestCount: 0, guestQuotaGB: 1, filter: "all", q: "", tab: "users" };
 var NL = String.fromCharCode(10);
 
 function h(tag, props, kids) {
@@ -787,18 +802,22 @@ function devRow(d, showLive) {
   if (showLive) tags.push(h("span", { class: "tag " + (d.live ? "ok" : ""), text: d.live ? "وارد" : "خارج‌شده" }));
   return h("div", { class: "card", style: "margin:6px 0;padding:10px" }, [
     h("div", { class: "urow" }, [h("b", { text: d.ip || "؟", dir: "ltr", style: "flex:1;cursor:pointer", onclick: function () { copy(d.ip); } })].concat(tags)),
-    h("div", { class: "meta" }, [h("span", { text: "نسخه " + (d.version || "؟") }), h("span", { text: ago(d.lastSeen) }), h("span", { text: d.hits + " بار" })])
+    h("div", { class: "meta" }, [h("span", { text: d.model || "مدل نامشخص", dir: "ltr" }), h("span", { text: "نسخه " + (d.version || "؟") }), h("span", { text: ago(showLive ? d.lastSeen : d.firstSeen) })])
   ]);
 }
 function loadGuests() {
   return api("/api/v1/admin/devices?kind=guest").then(function (d) {
-    var list = d.devices || [], box = $("g-list"); box.textContent = "";
-    var day = Date.now() - 86400000, recent = list.filter(function (x) { return x.lastSeen > day; }).length;
-    var ips = {}; list.forEach(function (x) { ips[x.ip] = 1; });
-    $("g-sum").textContent = list.length + " دستگاه مهمان ثبت شده | " + recent + " مورد در ۲۴ ساعت اخیر | " + Object.keys(ips).length + " IP متفاوت";
-    if (!list.length) box.appendChild(h("div", { class: "empty", text: "هنوز مهمانی ثبت نشده" }));
-    list.forEach(function (x) { box.appendChild(devRow(x, false)); });
+    S.guests = d.devices || []; S.guestCount = Math.max(S.guestCount, S.guests.length);
+    renderUsers();
   }).catch(fail);
+}
+function renderGuests(box) {
+  var q = S.q, list = S.guests.filter(function (x) { return !q || (x.ip || "").toLowerCase().indexOf(q) >= 0 || (x.model || "").toLowerCase().indexOf(q) >= 0; });
+  var day = Date.now() - 86400000, fresh = S.guests.filter(function (x) { return x.firstSeen > day; }).length;
+  var ips = {}; S.guests.forEach(function (x) { ips[x.ip] = 1; });
+  box.appendChild(h("div", { class: "card muted", text: S.guests.length + " دستگاه مهمان | " + fresh + " جدید در ۲۴ ساعت | " + Object.keys(ips).length + " IP متفاوت (هر مهمان فقط یک بار ثبت می‌شود)" }));
+  if (!list.length) { box.appendChild(h("div", { class: "empty", text: "مهمانی پیدا نشد" })); return; }
+  list.forEach(function (x) { box.appendChild(devRow(x, false)); });
 }
 function genPass() {
   var chars = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -837,10 +856,12 @@ function renderChips() {
     var n = S.users.filter(function (u) { var save = S.filter, q = S.q; S.filter = d[0]; S.q = ""; var r = matches(u); S.filter = save; S.q = q; return r; }).length;
     box.appendChild(h("div", { class: "chip" + (S.filter === d[0] ? " on" : ""), text: d[1] + " " + n, onclick: function () { S.filter = d[0]; renderUsers(); } }));
   });
+  box.appendChild(h("div", { class: "chip" + (S.filter === "guest" ? " on" : ""), text: "🕶 مهمان " + S.guestCount, onclick: function () { S.filter = "guest"; renderUsers(); loadGuests(); } }));
 }
 function renderUsers() {
   renderChips();
   var box = $("list"); box.textContent = "";
+  if (S.filter === "guest") { renderGuests(box); return; }
   var list = S.users.filter(matches);
   if (!list.length) { box.appendChild(h("div", { class: "empty", text: "کاربری پیدا نشد" })); return; }
   list.forEach(function (u) {
@@ -856,15 +877,19 @@ function renderUsers() {
       h("span", { text: exp }),
       h("span", { text: u.devices + " دستگاه" })
     ]));
+    if (u.lastIp || u.lastModel) kids.push(h("div", { class: "meta", style: "margin-top:4px" }, [
+      h("span", { text: u.lastModel || "مدل نامشخص", dir: "ltr" }),
+      h("span", { text: u.lastIp || "", dir: "ltr" })
+    ]));
     box.appendChild(h("div", { class: "card user", onclick: function () { openUser(u.username); } }, kids));
   });
 }
 
 function load() {
   return api("/api/v1/admin/users").then(function (d) {
-    S.users = d.users || []; S.devs = d.userDevices || {}; S.release = d.release; S.ann = d.announcement; S.maxDevices = d.maxDevices || 0;
+    S.users = d.users || []; S.devs = d.userDevices || {}; S.release = d.release; S.ann = d.announcement; S.maxDevices = d.maxDevices || 0; S.guestCount = d.guestCount || 0; S.guestQuotaGB = d.guestQuotaGB === undefined ? 1 : d.guestQuotaGB;
     renderStats(); renderUsers(); renderRelease(); renderAnn();
-    $("s-dev").value = S.maxDevices;
+    $("s-dev").value = S.maxDevices; $("s-guest").value = S.guestQuotaGB;
   });
 }
 function patch(u, p, ok) {
@@ -980,14 +1005,13 @@ function renderAnn() { $("a-now").textContent = S.ann ? "اعلان فعال: " 
 
 function show(tab) {
   S.tab = tab;
-  ["users", "release", "guests", "ann", "set"].forEach(function (t) { $("p-" + t).hidden = t !== tab; });
-  if (tab === "guests") loadGuests();
+  ["users", "release", "ann", "set"].forEach(function (t) { $("p-" + t).hidden = t !== tab; });
   $("fab").hidden = tab !== "users";
   var bs = $("tabbar").children; for (var i = 0; i < bs.length; i++) bs[i].className = bs[i].getAttribute("data-t") === tab ? "on" : "";
 }
 function buildTabs() {
   var box = $("tabbar"); box.textContent = "";
-  [["users", "👥 کاربران"], ["guests", "🕶 مهمان"], ["release", "📦 نسخه"], ["ann", "📣 اعلان"], ["set", "⚙️ تنظیمات"]].forEach(function (t) {
+  [["users", "👥 کاربران"], ["release", "📦 نسخه"], ["ann", "📣 اعلان"], ["set", "⚙️ تنظیمات"]].forEach(function (t) {
     box.appendChild(h("button", { "data-t": t[0], text: t[1], onclick: function () { show(t[0]); } }));
   });
 }
@@ -1002,7 +1026,6 @@ function enter() {
 
 $("go").onclick = enter;
 $("out").onclick = logout;
-$("g-ref").onclick = loadGuests;
 $("secret").onkeydown = function (e) { if (e.key === "Enter") enter(); };
 $("search").oninput = function () { S.q = $("search").value.trim().toLowerCase(); renderUsers(); };
 $("fab").onclick = openNew;
@@ -1015,7 +1038,7 @@ $("a-save").onclick = function () {
   api("/api/v1/admin/announcement", { text: $("a-text").value, url: $("a-url").value.trim() }).then(function () { say("اعلان فعال شد"); return load(); }).catch(fail);
 };
 $("a-clear").onclick = function () { api("/api/v1/admin/announcement", { clear: true }).then(function () { say("اعلان برداشته شد"); return load(); }).catch(fail); };
-$("s-save").onclick = function () { api("/api/v1/admin/settings", { maxDevices: Number($("s-dev").value) || 0 }).then(function () { say("ذخیره شد"); return load(); }).catch(fail); };
+$("s-save").onclick = function () { api("/api/v1/admin/settings", { maxDevices: Number($("s-dev").value) || 0, guestQuotaGB: Number($("s-guest").value) || 0 }).then(function () { say("ذخیره شد"); return load(); }).catch(fail); };
 if (secret) { $("secret").value = secret; enter(); }
 </script>
 </body>
@@ -1085,6 +1108,11 @@ async function adminSettings(request, env) {
     const value = Math.max(0, Math.min(100, Math.round(Number(body.maxDevices) || 0)));
     await putSetting(env, "max_devices", value);
   }
+  if (body.guestQuotaGB !== undefined) {
+    const gb = Number(body.guestQuotaGB);
+    if (!Number.isFinite(gb) || gb < 0 || gb > 10000) return json({ error: "invalid_quota" }, 400);
+    await putSetting(env, "guest_quota_gb", Math.round(gb * 100) / 100);
+  }
   return json({ ok: true });
 }
 
@@ -1101,10 +1129,21 @@ async function adminUsers(request, env, nowMs) {
   // Per-account device limits set with maxDevices, shown by the admin page.
   const limits = await env.DB.prepare("SELECT key, value FROM app_settings WHERE key LIKE 'devices:%'").all();
   const userDevices = Object.fromEntries((limits.results || []).map((r) => [String(r.key).slice(8), Number(r.value)]));
+  // The phone each account was last seen on: its IP and model.
+  const seen = await env.DB.prepare(
+    "SELECT username, ip, model, last_seen FROM device_log WHERE username != '' ORDER BY last_seen DESC LIMIT 3000",
+  ).all();
+  const lastDevice = new Map();
+  for (const r of seen.results || []) if (!lastDevice.has(r.username)) lastDevice.set(r.username, r);
+  const guestRow = await env.DB.prepare("SELECT COUNT(*) AS c FROM device_log WHERE username = ''").first();
   const users = (rows.results || []).map((row) => {
     const user = rowToUser(row);
+    const dev = lastDevice.get(user.username);
     return {
       ...userView(user, nowMs),
+      lastIp: dev ? dev.ip : "",
+      lastModel: dev ? dev.model || "" : "",
+      lastSeen: dev ? dev.last_seen : 0,
       username: user.username,
       displayName: user.displayName || "",
       disabled: Boolean(user.disabled),
@@ -1114,6 +1153,8 @@ async function adminUsers(request, env, nowMs) {
   return json({
     users,
     maxDevices: Number(await getSetting(env, "max_devices")) || 0,
+    guestQuotaGB: (await guestQuotaBytes(env)) / 1024 ** 3,
+    guestCount: guestRow ? Number(guestRow.c) : 0,
     userDevices,
     release: await getRelease(env),
     announcement: await getAnnouncement(env),
@@ -1126,7 +1167,7 @@ async function adminDevices(request, env, url) {
   if (denied) return denied;
   const username = normalizeUsername(url.searchParams.get("username") || "");
   const view = (r) => ({
-    ip: r.ip, version: r.version, firstSeen: r.first_seen, lastSeen: r.last_seen, hits: r.hits, live: Boolean(r.live),
+    ip: r.ip, version: r.version, model: r.model || "", firstSeen: r.first_seen, lastSeen: r.last_seen, hits: r.hits, live: Boolean(r.live),
   });
   if (username) {
     const rows = await env.DB.prepare(
@@ -1143,19 +1184,40 @@ async function adminDevices(request, env, url) {
   return json({ devices: (rows.results || []).map(view) });
 }
 
-/** POST /api/v1/guest/ping: a guest app tells that it runs, so the admin can see guests and their IPs. */
+/** The daily limit of a guest, in bytes: the admin's setting (guest_quota_gb), else 1 GB; 0 means no limit. */
+async function guestQuotaBytes(env) {
+  const raw = await getSetting(env, "guest_quota_gb");
+  const gb = raw === null || raw === "" ? 1 : Number(raw);
+  return Number.isFinite(gb) && gb >= 0 ? Math.round(gb * 1024 ** 3) : 1024 ** 3;
+}
+
+/**
+ * POST /api/v1/guest/ping: a guest app asks for the announcement, the guest limit and whether it must update. This
+ * answer writes nothing. Only {register:true}, which the app sends once per install, writes the guest's IP and phone
+ * model (one row, never rewritten), so guests cost no database writes and few requests.
+ */
 async function guestPing(request, env, nowMs) {
-  const ip = clientIp(request);
-  if (ip && (await rateHit(env, "guest:" + ip, 3600, nowMs)) > 200) return tooMany();
   const body = await readJson(request);
   const id = String(body.id || "");
   if (!/^[0-9a-f]{32}$/.test(id)) return json({ error: "invalid_id" }, 400);
-  if ((await rateHit(env, "gid:" + id, 3600, nowMs)) > 120) return tooMany();
-  await recordDevice(env, "g:" + id, "", ip, request.headers.get("X-App-Version"), nowMs);
   // A forced release stops an old app here too (426); else the announcement (or the notice of a new version) goes back.
   const outdated = await updateGate(request, env);
   if (outdated) return outdated;
-  return json({ ok: true, announcement: await announcementFor(request, env) });
+  let registered = false;
+  if (body.register === true) {
+    const ip = clientIp(request);
+    // Many phones share one carrier address, so the bound is generous; past it the app simply asks again later.
+    if (!ip || (await rateHit(env, "greg:" + ip, 3600, nowMs)) <= 3000) {
+      await recordDevice(env, "g:" + id, "", ip, request.headers.get("X-App-Version"), nowMs, body.model || request.headers.get("X-Device-Model"));
+      registered = true;
+    }
+  }
+  return json({
+    ok: true,
+    registered,
+    guestQuotaBytes: await guestQuotaBytes(env),
+    announcement: await announcementFor(request, env),
+  });
 }
 
 async function adminDeleteUser(request, env) {
@@ -1267,7 +1329,7 @@ export default {
       }
       // The IP the account's phone was last seen from (the admin page shows it).
       const deviceId = await deviceIdOf(request);
-      if (deviceId) await recordDevice(env, deviceId, user.username, clientIp(request), request.headers.get("X-App-Version"), nowMs);
+      if (deviceId) await recordDevice(env, deviceId, user.username, clientIp(request), request.headers.get("X-App-Version"), nowMs, request.headers.get("X-Device-Model"));
       // Anti-spam: reports are rare, so a flood of them from one account is cut off.
       if (path !== "/api/v1/user/account" && (await rateHit(env, "rep:" + user.username, 3600, nowMs)) > 400) return tooMany();
       if (path === "/api/v1/user/account" && request.method === "GET") {

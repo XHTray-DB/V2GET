@@ -127,10 +127,16 @@ class V2GetMainActivity : HelperBaseComponentActivity() {
      */
     private fun checkAccount() {
         lifecycleScope.launch {
-            val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                com.v2ray.ang.v2get.V2GetForceUpdate.checkRemote()
+            // The panel is asked first, so its announcement shows at once; the slow check of the public version file
+            // (which can take seconds to time out where that host is blocked) comes after and may only add an update demand.
+            val first = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 V2GetAuthManager.flushPending()
                 V2GetAuthManager.syncAccount()
+            }
+            if (first is V2GetAuthManager.SyncResult.Ok) viewModel.reloadNotices()
+            val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.v2ray.ang.v2get.V2GetForceUpdate.checkRemote()
+                com.v2ray.ang.v2get.V2GetForceUpdate.pendingInfo()?.let { V2GetAuthManager.SyncResult.UpdateRequired(it) } ?: first
             }
             when (result) {
                 is V2GetAuthManager.SyncResult.UpdateRequired -> {

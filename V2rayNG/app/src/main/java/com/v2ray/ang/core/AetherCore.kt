@@ -180,6 +180,36 @@ object AetherCore {
 
     @Volatile private var runningLink: String? = null
 
+    /** True from the start of the core until it is ready (or has failed): the connection page stays up meanwhile. */
+    @Volatile var starting: Boolean = false
+        private set
+
+    /** True when this start has no saved identity yet, so the core first fetches its WARP keys (only the first time). */
+    @Volatile var firstRun: Boolean = false
+        private set
+
+    /** How far the start has come, 0 to 100, from the core's own log lines. */
+    @Volatile var percent: Int = 0
+        private set
+
+    @Volatile private var needPsiphon = false
+    @Volatile private var readyMarker = false
+
+    /** Moves [percent] forward by what a log line of the core says. */
+    private fun track(line: String) {
+        val p = when {
+            "psiphon is ready" in line -> { readyMarker = true; 100 }
+            "socks5 server listening" in line -> { if (!needPsiphon) readyMarker = true; 80 }
+            "tunnel validated" in line -> 72
+            "connect-ip status" in line -> 58
+            "tls established" in line -> 45
+            "connecting tcp" in line -> 32
+            "identity ready" in line -> 22
+            else -> 0
+        }
+        if (p > percent) percent = p
+    }
+
     /** The last lines the core printed: they say why it stopped, and go into the error text. */
     private val tail = java.util.concurrent.ConcurrentLinkedDeque<String>()
 
@@ -242,6 +272,9 @@ object AetherCore {
         lastErrorIsMissingBinary = false
         tail.clear()
         runningLink = link
+        readyMarker = false
+        percent = 3
+        firstRun = context.filesDir.listFiles { f -> f.name.startsWith("aether") && f.name.endsWith(".toml") }.isNullOrEmpty()
         val bin = File(context.applicationInfo.nativeLibraryDir, BIN)
         if (!bin.exists()) { lastErrorIsMissingBinary = true; throw IllegalStateException("Aether core is not in the app ($BIN)") }
         val built = buildArgs(link, File(context.filesDir, "aether.toml").absolutePath)
@@ -253,13 +286,16 @@ object AetherCore {
         val psiphon = File(context.applicationInfo.nativeLibraryDir, "libpsiphon.so")
         if (psiphon.exists()) builder.environment()["AETHER_PSIPHON_BIN"] = psiphon.absolutePath
         else if ("--psiphon" in cmd) { lastErrorIsMissingBinary = true; throw IllegalStateException("Psiphon core is not in the app (libpsiphon.so)") }
-        val p = builder.start()
+        needPsiphon = "--psiphon" in cmd
+        starting = true
+        val p = try { builder.start() } catch (e: Exception) { starting = false; throw e }
         p.outputStream.close() // no terminal: a prompt reads the end of input and takes its default
         process = p
         thread(isDaemon = true, name = "aether-log") {
             try {
                 p.inputStream.bufferedReader().forEachLine {
                     LogUtil.d(AppConfig.TAG, "aether: $it")
+                    track(it)
                     tail.addLast(it.take(300))
                     while (tail.size > 20) tail.pollFirst()
                 }
@@ -267,7 +303,12 @@ object AetherCore {
             }
         }
         val isCli = cliArgsOf(link) != null
-        waitReady(p, socksPort(link), if (isCli) CLI_READY_WAIT_MS else READY_WAIT_MS)
+        try {
+            waitReady(p, socksPort(link), if (isCli) CLI_READY_WAIT_MS else READY_WAIT_MS)
+            percent = 100
+        } finally {
+            starting = false
+        }
     }
 
     private fun exited(p: Process): Boolean = try {
@@ -276,8 +317,16 @@ object AetherCore {
         false
     }
 
+    /**
+     * Waits until the core can carry traffic. The core opens its SOCKS port only after its tunnel is checked, and with
+     * Psiphon the tunnel is complete only when the core says Psiphon is ready (Psiphon can take a minute): the
+     * connection is not shown as made before that. A core that never says so but has its port open is let through at
+     * the end of the wait; a port that never opens is an error with the core's last lines in it.
+     */
     private fun waitReady(p: Process, port: Int, waitMs: Long) {
         val end = System.currentTimeMillis() + waitMs
+        var portOpen = false
+        var lastCreep = System.currentTimeMillis()
         while (System.currentTimeMillis() < end) {
             if (exited(p)) {
                 Thread.sleep(300) // the reader thread takes the last lines
@@ -286,12 +335,20 @@ object AetherCore {
             }
             try {
                 Socket().use { it.connect(InetSocketAddress(HOST, port), 300) }
-                return
+                portOpen = true
+                if (!needPsiphon || readyMarker) return
             } catch (_: Exception) {
-                Thread.sleep(250)
             }
+            // The core says little while Psiphon works: the bar creeps on, but stops short of the end.
+            val now = System.currentTimeMillis()
+            if (now - lastCreep >= 2_000L && percent in 80..96) { percent += 1; lastCreep = now }
+            Thread.sleep(250)
         }
         val why = tail.joinToString(" | ").takeLast(900)
+        if (portOpen) {
+            LogUtil.w(AppConfig.TAG, "AetherCore: port $port is open but the core did not say it was ready; going on: $why")
+            return
+        }
         LogUtil.w(AppConfig.TAG, "AetherCore: port $port not open after ${waitMs / 1000}s: $why")
         throw IllegalStateException("Aether port $port did not open in ${waitMs / 1000}s" + if (why.isNotBlank()) ": $why" else " (no output)")
     }
@@ -310,5 +367,6 @@ object AetherCore {
         }
         process = null
         runningLink = null
+        starting = false
     }
 }

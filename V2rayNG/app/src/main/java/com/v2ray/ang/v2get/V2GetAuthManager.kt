@@ -43,6 +43,7 @@ object V2GetAuthManager {
                     setRequestProperty("Content-Type", "application/json")
                     setRequestProperty("Accept", "application/json")
                     setRequestProperty(APP_VERSION_HEADER, BuildConfig.VERSION_NAME)
+                setRequestProperty("X-Device-Model", V2GetGuest.model())
                     doOutput = true
                     connectTimeout = 12_000
                     readTimeout = 12_000
@@ -149,17 +150,28 @@ object V2GetAuthManager {
     private fun guestSync(): SyncResult {
         val guest = SyncResult.Ok(V2GetGuest.session())
         if (!apiBase().startsWith("https://", ignoreCase = true)) return guest
+        // The panel is asked at most every half hour (at once on the first run): what it said last is kept meanwhile.
+        if (!V2GetGuest.syncDue()) return guest
         var conn: HttpURLConnection? = null
         return try {
             conn = (URL("${apiBase()}/api/v1/guest/ping").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 setRequestProperty("Content-Type", "application/json")
                 setRequestProperty(APP_VERSION_HEADER, BuildConfig.VERSION_NAME)
+                setRequestProperty("X-Device-Model", V2GetGuest.model())
                 doOutput = true
                 connectTimeout = 6_000
                 readTimeout = 6_000
             }
-            conn.outputStream.use { it.write("""{"id":"${V2GetGuest.deviceId()}"}""".toByteArray(Charsets.UTF_8)) }
+            val ask = JsonObject().apply {
+                addProperty("id", V2GetGuest.deviceId())
+                // Only the first answer carries the phone's model and asks the panel to write it down.
+                if (!V2GetGuest.registered()) {
+                    addProperty("register", true)
+                    addProperty("model", V2GetGuest.model())
+                }
+            }
+            conn.outputStream.use { it.write(ask.toString().toByteArray(Charsets.UTF_8)) }
             val code = conn.responseCode
             if (code == HTTP_UPGRADE_REQUIRED) {
                 SyncResult.UpdateRequired(V2GetUpdateInfo.parse(conn.errorStream?.bufferedReader()?.use { it.readText() }))
@@ -168,8 +180,11 @@ object V2GetAuthManager {
                     V2GetForceUpdate.panelAnsweredOk()
                     val root = com.google.gson.JsonParser.parseString(conn.inputStream.bufferedReader().use { it.readText() }).asJsonObject
                     V2GetNotices.saveAnnouncement(root.get("announcement"))
+                    root.get("guestQuotaBytes")?.takeIf { it.isJsonPrimitive }?.let { runCatching { V2GetGuest.setLimitBytes(it.asLong) } }
+                    if (root.get("registered")?.takeIf { it.isJsonPrimitive }?.asBoolean == true) V2GetGuest.markRegistered()
+                    V2GetGuest.markSynced()
                 }
-                guest
+                SyncResult.Ok(V2GetGuest.session())
             }
         } catch (e: Exception) {
             LogUtil.w(AppConfig.TAG, "V2GetAuthManager: guest sync failed: ${e.javaClass.simpleName}")
@@ -199,6 +214,7 @@ object V2GetAuthManager {
                 setRequestProperty("Authorization", "Bearer ${session.token}")
                 setRequestProperty("Accept", "application/json")
                 setRequestProperty(APP_VERSION_HEADER, BuildConfig.VERSION_NAME)
+                setRequestProperty("X-Device-Model", V2GetGuest.model())
                 connectTimeout = 5_000
                 readTimeout = 5_000
             }
@@ -354,6 +370,7 @@ object V2GetAuthManager {
                 setRequestProperty("Authorization", "Bearer ${session.token}")
                 setRequestProperty("Content-Type", "application/json")
                 setRequestProperty(APP_VERSION_HEADER, BuildConfig.VERSION_NAME)
+                setRequestProperty("X-Device-Model", V2GetGuest.model())
                 doOutput = true
                 connectTimeout = 8_000
                 readTimeout = 8_000

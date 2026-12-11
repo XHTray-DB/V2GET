@@ -8,7 +8,12 @@ import java.time.LocalDate
  * A real sign-in ends it (see [V2GetSession.save]) and the account's own quota and expiry apply from then on.
  */
 object V2GetGuest {
+    /** The limit used until the panel says otherwise; the admin sets the real one in the Worker (guest_quota_gb). */
     const val DAILY_LIMIT_BYTES = 1024L * 1024 * 1024
+    private const val KEY_QUOTA = "V2GET_GUEST_QUOTA"
+    private const val KEY_REGISTERED = "V2GET_GUEST_REGISTERED"
+    private const val KEY_SYNCED = "V2GET_GUEST_SYNCED"
+    private const val SYNC_EVERY_MS = 30 * 60 * 1000L
     private const val KEY_ENABLED = "V2GET_GUEST"
     private const val KEY_DAY = "V2GET_GUEST_DAY"
     private const val KEY_USED = "V2GET_GUEST_USED"
@@ -25,6 +30,31 @@ object V2GetGuest {
         MmkvManager.encodeSettings(KEY_DEVICE, fresh)
         return fresh
     }
+
+    /** The daily limit the panel last told, in bytes (0 = no limit); [DAILY_LIMIT_BYTES] before the first answer. */
+    fun limitBytes(): Long = MmkvManager.decodeSettingsLong(KEY_QUOTA, DAILY_LIMIT_BYTES).let { if (it < 0L) DAILY_LIMIT_BYTES else it }
+
+    fun setLimitBytes(bytes: Long) {
+        if (bytes >= 0L) MmkvManager.encodeSettings(KEY_QUOTA, bytes)
+    }
+
+    /** True once the panel has taken this phone's IP and model; it is told only once for the life of the install. */
+    fun registered(): Boolean = MmkvManager.decodeSettingsBool(KEY_REGISTERED, false)
+
+    fun markRegistered() = MmkvManager.encodeSettings(KEY_REGISTERED, true)
+
+    /** The phone's make and model as plain ASCII, for the panel's list of guests and accounts. */
+    fun model(): String =
+        "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".replace(Regex("[^\\x20-\\x7E]"), "").trim().take(60)
+
+    /** False while the last answer of the panel is younger than half an hour (and the phone is registered): no request is made. */
+    @Synchronized
+    fun syncDue(): Boolean {
+        if (!registered()) return true
+        return System.currentTimeMillis() - MmkvManager.decodeSettingsLong(KEY_SYNCED, 0L) >= SYNC_EVERY_MS
+    }
+
+    fun markSynced() = MmkvManager.encodeSettings(KEY_SYNCED, System.currentTimeMillis())
 
     /** True at most once in ten minutes: the guest tells the panel it runs, and the moment is marked. */
     @Synchronized
@@ -62,7 +92,7 @@ object V2GetGuest {
         MmkvManager.encodeSettings(KEY_USED, used)
     }
 
-    /** The guest as a session, so the screens and the quota check treat it like an account with a 1 GB quota. */
+    /** The guest as a session, so the screens and the quota check treat it like an account with the quota the panel set. */
     fun session(): V2GetSession =
-        V2GetSession(token = "", username = "guest", quotaBytes = DAILY_LIMIT_BYTES, usedBytes = usedToday(), expiresAt = "")
+        V2GetSession(token = "", username = "guest", quotaBytes = limitBytes(), usedBytes = usedToday(), expiresAt = "")
 }

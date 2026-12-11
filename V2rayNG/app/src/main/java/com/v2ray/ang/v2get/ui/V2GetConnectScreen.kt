@@ -27,7 +27,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.alpha
+import com.v2ray.ang.core.AetherCore
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -101,7 +106,20 @@ fun DailyUsageBar(session: V2GetSession?, modifier: Modifier = Modifier) {
  */
 @Composable
 fun ConnectingOverlay(connection: V2GetConnection, phase: V2GetPhase, verifying: Boolean, detail: String, cycle: Int, onClose: () -> Unit) {
-    BackHandler(onBack = onClose)
+    // What the Aether core is doing: the first time it fetches the WARP keys, and the page must not be left meanwhile.
+    var coreStarting by remember { mutableStateOf(false) }
+    var corePercent by remember { mutableStateOf(0) }
+    var coreFirstRun by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            coreStarting = AetherCore.starting
+            corePercent = AetherCore.percent
+            coreFirstRun = AetherCore.firstRun
+            kotlinx.coroutines.delay(250)
+        }
+    }
+    val holdFirst = coreStarting && coreFirstRun
+    BackHandler { if (!holdFirst) onClose() }
     val connected = connection == V2GetConnection.Connected && !verifying
     val infinite = rememberInfiniteTransition(label = "connecting")
     val spin by infinite.animateFloat(0f, 360f, infiniteRepeatable(tween(2600, easing = LinearEasing)), label = "spin")
@@ -121,10 +139,21 @@ fun ConnectingOverlay(connection: V2GetConnection, phase: V2GetPhase, verifying:
     }
     if (raw > peak[0]) peak[0] = raw
     val creep by animateFloatAsState(0.06f, tween(10_000, easing = LinearEasing), label = "creep")
-    val target = if (connected) 1f else (peak[0] + creep).coerceAtMost(0.97f)
+    // While the core starts, its own progress fills the bar from 70% on (the first time, the whole bar).
+    if (coreStarting && !holdFirst) {
+        val fromCore = 0.7f + 0.27f * corePercent / 100f
+        if (fromCore > peak[0]) peak[0] = fromCore
+    }
+    val target = when {
+        connected -> 1f
+        holdFirst -> (corePercent / 100f).coerceIn(0.02f, 0.99f)
+        else -> (peak[0] + creep).coerceAtMost(0.97f)
+    }
     val progress by animateFloatAsState(target, tween(700), label = "progress")
     val label = when {
         connected -> "متصل شدید ✓"
+        holdFirst -> "در حال دریافت کلید وارپ (فقط بار اول)…"
+        coreStarting && corePercent >= 80 -> "در حال کامل شدن اتصال هسته…"
         connection == V2GetConnection.Connected -> "در حال تست عبور ترافیک و سرعت…"
         phase == V2GetPhase.Tcping -> "در حال بررسی سرورها…"
         phase == V2GetPhase.RealPing -> "در حال یافتن سریع‌ترین مسیر…"
@@ -141,8 +170,8 @@ fun ConnectingOverlay(connection: V2GetConnection, phase: V2GetPhase, verifying:
     ) {
         // The close button: an X drawn by hand, so no icon library is needed.
         Box(
-            Modifier.align(Alignment.TopStart).padding(16.dp).size(44.dp).clip(CircleShape)
-                .background(V2G.Surface).clickable(role = Role.Button, onClickLabel = "لغو اتصال", onClick = onClose),
+            Modifier.align(Alignment.TopStart).padding(16.dp).size(44.dp).alpha(if (holdFirst) 0f else 1f).clip(CircleShape)
+                .background(V2G.Surface).clickable(enabled = !holdFirst, role = Role.Button, onClickLabel = "لغو اتصال", onClick = onClose),
             contentAlignment = Alignment.Center,
         ) {
             Canvas(Modifier.size(16.dp)) {
@@ -202,7 +231,10 @@ fun ConnectingOverlay(connection: V2GetConnection, phase: V2GetPhase, verifying:
                 )
             }
             Spacer(Modifier.height(14.dp))
-            Text("برای لغو، دکمه ✕ را بزنید", fontSize = 11.sp, color = V2G.Muted)
+            Text(
+                if (holdFirst) "لطفاً صبر کنید؛ این مرحله فقط بار اول انجام می‌شود" else "برای لغو، دکمه ✕ را بزنید",
+                fontSize = 11.sp, color = V2G.Muted, textAlign = TextAlign.Center,
+            )
         }
     }
 }

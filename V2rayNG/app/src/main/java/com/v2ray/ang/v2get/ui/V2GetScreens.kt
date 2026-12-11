@@ -172,7 +172,17 @@ fun ConnectTab(
         PowerButton(connection, onToggle)
         if (connection == V2GetConnection.Connected && state.ip.isNotBlank()) {
             Spacer(Modifier.height(8.dp))
-            Text("IP: ${state.ip}", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = V2G.Ink)
+            // The IP sits in a rounded frame like the cards of the app.
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(V2G.Surface)
+                    .border(1.dp, V2G.Pink.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("IP: ${state.ip}", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = V2G.Ink)
+            }
         }
         Spacer(Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {

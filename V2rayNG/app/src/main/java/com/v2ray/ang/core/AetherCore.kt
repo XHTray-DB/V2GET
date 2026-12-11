@@ -192,6 +192,28 @@ object AetherCore {
     @Volatile var percent: Int = 0
         private set
 
+    /** What the start looks like from another process (the service runs in :daemon, the screens in the main process). */
+    class Snapshot(val starting: Boolean, val firstRun: Boolean, val percent: Int)
+
+    @Volatile private var progressFile: File? = null
+
+    /** Writes the state where every process of the app can read it; also the sign of life while the core starts. */
+    private fun publish() {
+        try {
+            progressFile?.writeText("${if (starting) 1 else 0},${if (firstRun) 1 else 0},$percent,${System.currentTimeMillis()}")
+        } catch (_: Exception) {
+        }
+    }
+
+    /** The state of the core's start as the process that runs it last wrote it; a silent writer counts as not starting. */
+    fun snapshot(context: Context): Snapshot = try {
+        val p = File(context.filesDir, "aether.progress").readText().split(',')
+        val fresh = System.currentTimeMillis() - p[3].toLong() < 6_000L
+        Snapshot(p[0] == "1" && fresh, p[1] == "1", p[2].toInt())
+    } catch (_: Exception) {
+        Snapshot(false, false, 0)
+    }
+
     @Volatile private var needPsiphon = false
     @Volatile private var readyMarker = false
 
@@ -207,7 +229,7 @@ object AetherCore {
             "identity ready" in line -> 22
             else -> 0
         }
-        if (p > percent) percent = p
+        if (p > percent) { percent = p; publish() }
     }
 
     /** The last lines the core printed: they say why it stopped, and go into the error text. */
@@ -274,6 +296,7 @@ object AetherCore {
         runningLink = link
         readyMarker = false
         percent = 3
+        progressFile = File(context.filesDir, "aether.progress")
         firstRun = context.filesDir.listFiles { f -> f.name.startsWith("aether") && f.name.endsWith(".toml") }.isNullOrEmpty()
         val bin = File(context.applicationInfo.nativeLibraryDir, BIN)
         if (!bin.exists()) { lastErrorIsMissingBinary = true; throw IllegalStateException("Aether core is not in the app ($BIN)") }
@@ -288,7 +311,8 @@ object AetherCore {
         else if ("--psiphon" in cmd) { lastErrorIsMissingBinary = true; throw IllegalStateException("Psiphon core is not in the app (libpsiphon.so)") }
         needPsiphon = "--psiphon" in cmd
         starting = true
-        val p = try { builder.start() } catch (e: Exception) { starting = false; throw e }
+        publish()
+        val p = try { builder.start() } catch (e: Exception) { starting = false; publish(); throw e }
         p.outputStream.close() // no terminal: a prompt reads the end of input and takes its default
         process = p
         thread(isDaemon = true, name = "aether-log") {
@@ -308,6 +332,7 @@ object AetherCore {
             percent = 100
         } finally {
             starting = false
+            publish()
         }
     }
 
@@ -339,9 +364,13 @@ object AetherCore {
                 if (!needPsiphon || readyMarker) return
             } catch (_: Exception) {
             }
-            // The core says little while Psiphon works: the bar creeps on, but stops short of the end.
+            // The core says little between its steps (the keys, Psiphon): the bar creeps on, but stops short of the next step.
             val now = System.currentTimeMillis()
-            if (now - lastCreep >= 2_000L && percent in 80..96) { percent += 1; lastCreep = now }
+            val ceiling = when {
+                percent < 22 -> 21; percent < 32 -> 31; percent < 45 -> 44; percent < 58 -> 57
+                percent < 72 -> 71; percent < 80 -> 79; percent < 100 -> 96; else -> 100
+            }
+            if (now - lastCreep >= 1_200L) { if (percent < ceiling) percent += 1; lastCreep = now; publish() }
             Thread.sleep(250)
         }
         val why = tail.joinToString(" | ").takeLast(900)
@@ -368,5 +397,6 @@ object AetherCore {
         process = null
         runningLink = null
         starting = false
+        publish()
     }
 }

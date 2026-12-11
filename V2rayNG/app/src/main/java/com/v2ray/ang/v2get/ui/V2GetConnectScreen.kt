@@ -107,14 +107,16 @@ fun DailyUsageBar(session: V2GetSession?, modifier: Modifier = Modifier) {
 @Composable
 fun ConnectingOverlay(connection: V2GetConnection, phase: V2GetPhase, verifying: Boolean, detail: String, cycle: Int, onClose: () -> Unit) {
     // What the Aether core is doing: the first time it fetches the WARP keys, and the page must not be left meanwhile.
+    val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
     var coreStarting by remember { mutableStateOf(false) }
     var corePercent by remember { mutableStateOf(0) }
     var coreFirstRun by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         while (true) {
-            coreStarting = AetherCore.starting
-            corePercent = AetherCore.percent
-            coreFirstRun = AetherCore.firstRun
+            val snap = AetherCore.snapshot(appContext)
+            coreStarting = snap.starting
+            corePercent = snap.percent
+            coreFirstRun = snap.firstRun
             kotlinx.coroutines.delay(250)
         }
     }
@@ -130,24 +132,24 @@ fun ConnectingOverlay(connection: V2GetConnection, phase: V2GetPhase, verifying:
     val raw = when {
         connected -> 1f
         connection == V2GetConnection.Connected -> 0.9f
-        phase == V2GetPhase.RealPing -> 0.45f
-        phase == V2GetPhase.Tcping -> 0.15f
+        phase == V2GetPhase.RealPing -> 0.22f
+        phase == V2GetPhase.Tcping -> 0.1f
         // Nothing measured yet: the account and the list are being prepared.
         peak[0] < 0.1f -> 0.03f
         // The tests are done and the tunnel is starting.
-        else -> 0.7f
+        else -> 0.3f
     }
     if (raw > peak[0]) peak[0] = raw
     val creep by animateFloatAsState(0.06f, tween(10_000, easing = LinearEasing), label = "creep")
-    // While the core starts, its own progress fills the bar from 70% on (the first time, the whole bar).
+    // While the core starts, its own progress (read from its log) fills the bar from 30% to 97%; the first time, the whole bar.
     if (coreStarting && !holdFirst) {
-        val fromCore = 0.7f + 0.27f * corePercent / 100f
+        val fromCore = 0.3f + 0.67f * corePercent / 100f
         if (fromCore > peak[0]) peak[0] = fromCore
     }
     val target = when {
         connected -> 1f
         holdFirst -> (corePercent / 100f).coerceIn(0.02f, 0.99f)
-        else -> (peak[0] + creep).coerceAtMost(0.97f)
+        else -> (peak[0] + (if (coreStarting) 0f else creep)).coerceAtMost(0.97f)
     }
     val progress by animateFloatAsState(target, tween(700), label = "progress")
     val label = when {

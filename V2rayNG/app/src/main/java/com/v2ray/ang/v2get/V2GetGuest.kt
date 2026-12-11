@@ -13,7 +13,8 @@ object V2GetGuest {
     private const val KEY_QUOTA = "V2GET_GUEST_QUOTA"
     private const val KEY_REGISTERED = "V2GET_GUEST_REGISTERED"
     private const val KEY_SYNCED = "V2GET_GUEST_SYNCED"
-    private const val SYNC_EVERY_MS = 30 * 60 * 1000L
+    private const val SYNC_EVERY_MS = 5 * 60 * 1000L
+    @Volatile private var askedThisRun = false
     private const val KEY_ENABLED = "V2GET_GUEST"
     private const val KEY_DAY = "V2GET_GUEST_DAY"
     private const val KEY_USED = "V2GET_GUEST_USED"
@@ -47,14 +48,15 @@ object V2GetGuest {
     fun model(): String =
         "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".replace(Regex("[^\\x20-\\x7E]"), "").trim().take(60)
 
-    /** False while the last answer of the panel is younger than half an hour (and the phone is registered): no request is made. */
+    /** False while the last answer of the panel is younger than five minutes (and the phone is registered): no request is made. */
     @Synchronized
     fun syncDue(): Boolean {
-        if (!registered()) return true
+        // The first look after the app starts is never skipped, so a release made meanwhile locks an old app at once.
+        if (!registered() || !askedThisRun) return true
         return System.currentTimeMillis() - MmkvManager.decodeSettingsLong(KEY_SYNCED, 0L) >= SYNC_EVERY_MS
     }
 
-    fun markSynced() = MmkvManager.encodeSettings(KEY_SYNCED, System.currentTimeMillis())
+    fun markSynced() { askedThisRun = true; MmkvManager.encodeSettings(KEY_SYNCED, System.currentTimeMillis()) }
 
     /** True at most once in ten minutes: the guest tells the panel it runs, and the moment is marked. */
     @Synchronized

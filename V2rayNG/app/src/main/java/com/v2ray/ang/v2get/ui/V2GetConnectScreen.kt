@@ -56,7 +56,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * The usage bar: for a guest it is the day's use of the 1 GB limit, for an account the use of its quota.
+ * The usage bar: for a guest the volume left (an ad adds to it), for an account the use of its quota.
  * It turns amber at 75% and red at 95%. An account without a quota shows the figure only.
  */
 @Composable
@@ -74,12 +74,13 @@ fun DailyUsageBar(session: V2GetSession?, modifier: Modifier = Modifier) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (guest) "مصرف امروز" else "حجم مصرفی",
+                    if (guest) "حجم باقی‌مانده" else "حجم مصرفی",
                     fontSize = 14.sp, fontWeight = FontWeight.Bold, color = V2G.Ink,
                 )
                 Spacer(Modifier.weight(1f))
                 Text(
-                    if (limited) "${V2GetQuota.formatBytes(session.usedBytes)} / ${V2GetQuota.formatBytes(session.quotaBytes)}"
+                    if (guest && limited) V2GetQuota.formatBytes(V2GetQuota.remainingBytes(session))
+                    else if (limited) "${V2GetQuota.formatBytes(session.usedBytes)} / ${V2GetQuota.formatBytes(session.quotaBytes)}"
                     else V2GetQuota.formatBytes(session.usedBytes),
                     fontSize = 12.sp, fontFamily = V2G.Mono, color = V2G.Muted,
                 )
@@ -90,11 +91,12 @@ fun DailyUsageBar(session: V2GetSession?, modifier: Modifier = Modifier) {
                     Box(Modifier.fillMaxWidth(fraction).height(10.dp).clip(RoundedCornerShape(5.dp)).background(color))
                 }
                 Spacer(Modifier.height(6.dp))
-                Text(
-                    if (guest) "باقی‌مانده امروز: ${V2GetQuota.formatBytes(V2GetQuota.remainingBytes(session))}"
-                    else "باقی‌مانده: ${V2GetQuota.formatBytes(V2GetQuota.remainingBytes(session))}",
-                    fontSize = 11.sp, color = V2G.Muted,
-                )
+                if (!guest) {
+                    Text(
+                        "باقی‌مانده: ${V2GetQuota.formatBytes(V2GetQuota.remainingBytes(session))}",
+                        fontSize = 11.sp, color = V2G.Muted,
+                    )
+                }
             }
             // A guest may watch an ad to get the day's quota back, a few times a day (the panel sets how many).
             val adContext = androidx.compose.ui.platform.LocalContext.current
@@ -108,7 +110,7 @@ fun DailyUsageBar(session: V2GetSession?, modifier: Modifier = Modifier) {
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        "تماشای تبلیغ و ریست حجم (${V2GetGuest.adResetsLeft()} بار باقی‌مانده امروز)",
+                        "تماشای تبلیغ و دریافت ${V2GetQuota.formatBytes(V2GetGuest.limitBytes())} حجم (${V2GetGuest.adResetsLeft()} بار امروز)",
                         color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
                     )
                 }

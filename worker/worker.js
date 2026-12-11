@@ -726,10 +726,10 @@ button:disabled{opacity:.5}
 <div id="p-set" hidden>
 <div class="card">
 <label>حداکثر دستگاه هر حساب (۰ = نامحدود)</label><input id="s-dev" type="number" min="0">
-<label>حجم روزانه کاربر مهمان (GB، ۰ = نامحدود)</label><input id="s-guest" type="number" min="0" step="0.5" dir="ltr">
+<label>حجمی که مهمان با دیدن هر تبلیغ می‌گیرد (GB؛ ۰ = مهمان نامحدود و بدون تبلیغ)</label><input id="s-guest" type="number" min="0" step="0.5" dir="ltr">
 <label>تبلیغ مهمان: کد HTML شبکه‌ی تبلیغاتی (خالی = غیرفعال)</label><textarea id="s-adhtml" rows="5" dir="ltr"></textarea>
 <label>مدت تماشای تبلیغ (ثانیه، ۵ تا ۶۰)</label><input id="s-adsec" type="number" min="5" max="60" dir="ltr">
-<label>حداکثر ریست حجم با تبلیغ در روز برای هر مهمان (۰ = خاموش)</label><input id="s-adres" type="number" min="0" max="20" dir="ltr">
+<label>حداکثر دفعات گرفتن حجم با تبلیغ در روز برای هر مهمان (۰ = تبلیغ خاموش)</label><input id="s-adres" type="number" min="0" max="20" dir="ltr">
 <div class="btns"><button id="s-save">ذخیره</button></div>
 <div class="muted">با ورود دستگاه جدید، قدیمی‌ترین نشست‌ها خارج می‌شوند. برای هر کاربر می‌توانید مقدار جدا هم بدهید (داخل برگه کاربر).</div>
 </div>

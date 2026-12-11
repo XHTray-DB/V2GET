@@ -1,6 +1,7 @@
 package com.v2ray.ang.v2get.ui
 
 import android.annotation.SuppressLint
+import androidx.activity.addCallback
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
@@ -25,8 +26,11 @@ import com.v2ray.ang.v2get.V2GetGuest
 
 /**
  * The rewarded ad of a guest: the page of the Worker (/ad, which holds the admin's ad-network code) is shown, the
- * seconds the panel set are counted while the ad is on the screen, and then the button gives the day's quota back.
- * Leaving earlier gives nothing.
+ * seconds the panel set are counted while the ad is on the screen, and then the volume the panel set is added.
+ *
+ * Shown by hand ([EXTRA_TUNNEL] false) the button adds the volume. Shown after a guest with nothing left connected
+ * ([EXTRA_TUNNEL] true) the page cannot be left: when the time is over the volume is added at once and the screen
+ * closes (the main screen ends the tunnel); leaving it by any way before that gives nothing and ends the tunnel too.
  */
 class V2GetAdActivity : BaseComponentActivity() {
     private val handler = Handler(Looper.getMainLooper())
@@ -37,21 +41,44 @@ class V2GetAdActivity : BaseComponentActivity() {
     private var loaded = false
     private var failed = false
     private var resumed = false
+    private var tunnel = false
+    private var completed = false
+    private var waited = 0
+
+    companion object {
+        const val EXTRA_TUNNEL = "v2get_ad_tunnel"
+        private const val LOAD_TIMEOUT_S = 30
+
+        /** True while the ad screen is open: the main screen does not start a second one. */
+        @Volatile var showing: Boolean = false
+    }
 
     private val tick = object : Runnable {
         override fun run() {
             if (loaded && resumed && left > 0) left--
+            if (!loaded && !failed && ++waited >= LOAD_TIMEOUT_S) failed = true
             render()
-            if (left > 0) handler.postDelayed(this, 1_000L)
+            if (tunnel && loaded && left <= 0 && !failed) {
+                finishWithGrant()
+                return
+            }
+            if (left > 0 || (!loaded && !failed)) handler.postDelayed(this, 1_000L)
         }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        tunnel = intent.getBooleanExtra(EXTRA_TUNNEL, false)
         if (!V2GetGuest.adAvailable()) {
+            setResult(RESULT_CANCELED)
             finish()
             return
+        }
+        showing = true
+        // Back does nothing while the ad runs after a connection; it closes the screen in the other cases.
+        onBackPressedDispatcher.addCallback(this) {
+            if (!tunnel || failed) { setResult(RESULT_CANCELED); finish() }
         }
         left = V2GetGuest.adSeconds()
         val dp = resources.displayMetrics.density
@@ -84,6 +111,8 @@ class V2GetAdActivity : BaseComponentActivity() {
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                     val uri = request?.url ?: return false
                     if (request.isForMainFrame && uri.host != baseHost) {
+                        // Leaving the app would end the tunnel without a gift: a tap on the ad does nothing here.
+                        if (tunnel) return true
                         runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                         return true
                     }
@@ -92,8 +121,9 @@ class V2GetAdActivity : BaseComponentActivity() {
             }
         }
         button = Button(this).apply {
-            text = "ریست حجم"
+            text = "دریافت حجم"
             isEnabled = false
+            visibility = if (tunnel) View.GONE else View.VISIBLE
             setOnClickListener { claim() }
         }
         val root = LinearLayout(this).apply {
@@ -117,25 +147,41 @@ class V2GetAdActivity : BaseComponentActivity() {
         when {
             failed -> {
                 status.text = "بارگذاری تبلیغ ناموفق بود؛ اینترنت را بررسی کنید و دوباره امتحان کنید."
+                button.visibility = View.VISIBLE
                 button.text = "بستن"
                 button.isEnabled = true
-                button.setOnClickListener { finish() }
+                button.setOnClickListener { setResult(RESULT_CANCELED); finish() }
             }
             left > 0 -> {
-                status.text = if (loaded) "تبلیغ را تا $left ثانیه‌ی دیگر ببینید" else "در حال بارگذاری تبلیغ…"
+                status.text = when {
+                    !loaded -> "در حال بارگذاری تبلیغ…"
+                    tunnel -> "تبلیغ را تا $left ثانیه‌ی دیگر ببینید و از این صفحه خارج نشوید؛ بعد از آن حجم شما اضافه می‌شود و اتصال قطع می‌شود، سپس دوباره وصل شوید."
+                    else -> "تبلیغ را تا $left ثانیه‌ی دیگر ببینید"
+                }
                 button.isEnabled = false
             }
             else -> {
-                status.text = "تمام شد. برای ریست حجم امروز دکمه را بزنید."
+                status.text = "تمام شد. برای دریافت حجم دکمه را بزنید."
                 button.isEnabled = true
             }
         }
     }
 
     private fun claim() {
-        if (left > 0 || failed || !V2GetGuest.adAvailable()) return
-        V2GetGuest.resetUsage()
-        Toast.makeText(this, "حجم امروز شما ریست شد", Toast.LENGTH_LONG).show()
+        if (left > 0 || failed || completed || !V2GetGuest.adAvailable()) return
+        completed = true
+        V2GetGuest.grant(V2GetGuest.limitBytes())
+        Toast.makeText(this, "حجم به حساب شما اضافه شد", Toast.LENGTH_LONG).show()
+        setResult(RESULT_OK)
+        finish()
+    }
+
+    /** After a connection: the time is over, so the volume is added and the screen closes at once; the main screen ends the tunnel. */
+    private fun finishWithGrant() {
+        if (completed || !V2GetGuest.adAvailable()) return
+        completed = true
+        V2GetGuest.grant(V2GetGuest.limitBytes())
+        setResult(RESULT_OK)
         finish()
     }
 
@@ -149,7 +195,17 @@ class V2GetAdActivity : BaseComponentActivity() {
         super.onPause()
     }
 
+    /** Leaving the screen by any way (home, another app, a call) before the volume was added ends the tunnel, with nothing given. */
+    override fun onStop() {
+        if (tunnel && !completed && !isFinishing && !isChangingConfigurations) {
+            setResult(RESULT_CANCELED)
+            finish()
+        }
+        super.onStop()
+    }
+
     override fun onDestroy() {
+        showing = false
         handler.removeCallbacksAndMessages(null)
         if (::web.isInitialized) web.destroy()
         super.onDestroy()

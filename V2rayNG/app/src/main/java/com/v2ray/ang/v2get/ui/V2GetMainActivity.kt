@@ -90,6 +90,14 @@ class V2GetMainActivity : HelperBaseComponentActivity() {
             if (it.resultCode == RESULT_OK) startCore() else viewModel.startCancelled()
         }
 
+    /** The ad shown after a guest with nothing left connected: whether it was watched or left, the tunnel ends and the person connects again. */
+    private val adLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+            com.v2ray.ang.v2get.V2GetGuest.endAdPhase()
+            cancelConnection()
+            if (it.resultCode == RESULT_OK) toast("حجم شما اضافه شد؛ دوباره وصل شوید")
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         checkAndRequestPermission(PermissionType.POST_NOTIFICATIONS) {}
@@ -226,6 +234,17 @@ class V2GetMainActivity : HelperBaseComponentActivity() {
             }
         }
         LaunchedEffect(state.connection) {
+            // The tunnel is up (the keys are fetched, the core is ready): a guest with nothing left sees the ad now.
+            if (state.connection == V2GetConnection.Connected && com.v2ray.ang.v2get.V2GetGuest.inAdPhase() &&
+                com.v2ray.ang.v2get.V2GetGuest.needsAd() && !V2GetAdActivity.showing
+            ) {
+                adLauncher.launch(
+                    Intent(this@V2GetMainActivity, V2GetAdActivity::class.java).putExtra(V2GetAdActivity.EXTRA_TUNNEL, true)
+                )
+            }
+            if (state.connection == V2GetConnection.Disconnected && !V2GetAdActivity.showing) {
+                com.v2ray.ang.v2get.V2GetGuest.endAdPhase()
+            }
             if (state.connection == V2GetConnection.Connected) {
                 failedServers.clear()
                 // The network works now: what could not be reported before is sent, and the account is checked again.

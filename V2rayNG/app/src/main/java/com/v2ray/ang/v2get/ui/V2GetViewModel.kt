@@ -183,7 +183,9 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
                 val (live, session) = withContext(Dispatchers.IO) { V2GetTraffic.live() to V2GetSession.loadLive() }
                 _uiState.update { it.copy(live = live, session = session) }
                 // A guest reaching the daily limit: the connection is ended.
-                if (session != null && session.token.isEmpty() && V2GetQuota.blockReason(session) == V2GetQuota.Block.QUOTA_EXHAUSTED) {
+                if (session != null && session.token.isEmpty() && !com.v2ray.ang.v2get.V2GetGuest.inAdPhase() &&
+                    V2GetQuota.blockReason(session) == V2GetQuota.Block.QUOTA_EXHAUSTED
+                ) {
                     _uiState.update { it.copy(notice = V2GetNotice.QuotaExhausted, guestLimitHit = true) }
                 }
                 delay(1_000L)
@@ -289,7 +291,12 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
         val session = V2GetSession.loadLive()
         _uiState.update { it.copy(session = session) }
         val notice = when (session?.let { V2GetQuota.blockReason(it) }) {
-            V2GetQuota.Block.QUOTA_EXHAUSTED -> V2GetNotice.QuotaExhausted
+            // A guest with nothing left may connect when an ad can give more: the ad comes once the tunnel is up.
+            V2GetQuota.Block.QUOTA_EXHAUSTED ->
+                if (session?.token.isNullOrEmpty() && com.v2ray.ang.v2get.V2GetGuest.adAvailable()) {
+                    com.v2ray.ang.v2get.V2GetGuest.beginAdPhase()
+                    null
+                } else V2GetNotice.QuotaExhausted
             V2GetQuota.Block.EXPIRED -> V2GetNotice.Expired
             else -> null
         }

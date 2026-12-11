@@ -4,7 +4,7 @@ import com.v2ray.ang.handler.MmkvManager
 import java.time.LocalDate
 
 /**
- * Guest mode: the app is used without an account, with a limit of [DAILY_LIMIT_BYTES] a day counted on the phone.
+ * Guest mode: the app is used without an account. A guest has what an ad gave (the panel sets how much), counted on the phone.
  * A real sign-in ends it (see [V2GetSession.save]) and the account's own quota and expiry apply from then on.
  */
 object V2GetGuest {
@@ -75,24 +75,35 @@ object V2GetGuest {
 
     fun leave() = MmkvManager.encodeSettings(KEY_ENABLED, false)
 
-    /** Today's use; the count starts again from zero on a new day. */
+    private const val KEY_GRANTED = "V2GET_GUEST_GRANTED"
+    private const val KEY_PHASE = "V2GET_GUEST_AD_PHASE"
+
+    /** The panel set 0: guests have no limit and never need an ad. */
+    fun unlimited(): Boolean = limitBytes() == 0L
+
+    private fun used(): Long = MmkvManager.decodeSettingsLong(KEY_USED, 0L)
+
+    private fun granted(): Long = MmkvManager.decodeSettingsLong(KEY_GRANTED, 0L)
+
+    /** What this guest may still use. It does not come back with the day: only an ad adds to it. */
     @Synchronized
-    fun usedToday(): Long {
-        val today = LocalDate.now().toString()
-        if (MmkvManager.decodeSettingsString(KEY_DAY) != today) {
-            MmkvManager.encodeSettings(KEY_DAY, today)
-            MmkvManager.encodeSettings(KEY_USED, 0L)
-            return 0L
-        }
-        return MmkvManager.decodeSettingsLong(KEY_USED, 0L)
-    }
+    fun remainingBytes(): Long = if (unlimited()) Long.MAX_VALUE else (granted() - used()).coerceAtLeast(0L)
+
+    /** True for a guest with nothing left: the next connection shows an ad first. */
+    fun needsAd(): Boolean = active() && !unlimited() && remainingBytes() <= 0L
 
     @Synchronized
     fun addUsage(bytes: Long) {
         if (bytes <= 0L) return
-        val used = usedToday() + bytes
-        MmkvManager.encodeSettings(KEY_USED, used)
+        MmkvManager.encodeSettings(KEY_USED, used() + bytes)
     }
+
+    /** The ad of a connection that has no quota left is on its way: the tunnel may stay up until it is over (at most ten minutes). */
+    fun beginAdPhase() = MmkvManager.encodeSettings(KEY_PHASE, System.currentTimeMillis() + 10 * 60 * 1000L)
+
+    fun endAdPhase() = MmkvManager.encodeSettings(KEY_PHASE, 0L)
+
+    fun inAdPhase(): Boolean = System.currentTimeMillis() < MmkvManager.decodeSettingsLong(KEY_PHASE, 0L)
 
     private const val KEY_AD_ON = "V2GET_GUEST_AD_ON"
     private const val KEY_AD_SECONDS = "V2GET_GUEST_AD_SECONDS"
@@ -122,18 +133,27 @@ object V2GetGuest {
 
     fun adAvailable(): Boolean = active() && adResetsLeft() > 0
 
-    /** The ad was watched: today's use starts again from zero, and the reset is counted against the day's few. */
+    /** The ad was watched: the amount the panel set is added to what is left, and the day's few ads are counted. */
     @Synchronized
-    fun resetUsage() {
+    fun grant(bytes: Long) {
         val today = LocalDate.now().toString()
         val done = if (MmkvManager.decodeSettingsString(KEY_AD_DAY) == today) MmkvManager.decodeSettingsLong(KEY_AD_COUNT, 0L) else 0L
         MmkvManager.encodeSettings(KEY_AD_DAY, today)
         MmkvManager.encodeSettings(KEY_AD_COUNT, done + 1)
-        MmkvManager.encodeSettings(KEY_DAY, today)
+        val left = if (unlimited()) 0L else remainingBytes()
+        MmkvManager.encodeSettings(KEY_GRANTED, left + bytes.coerceAtLeast(0L))
         MmkvManager.encodeSettings(KEY_USED, 0L)
     }
 
-    /** The guest as a session, so the screens and the quota check treat it like an account with the quota the panel set. */
-    fun session(): V2GetSession =
-        V2GetSession(token = "", username = "guest", quotaBytes = limitBytes(), usedBytes = usedToday(), expiresAt = "")
+    /** The guest as a session, so the screens and the quota check treat it like an account (a guest with nothing left counts as at its limit). */
+    fun session(): V2GetSession {
+        if (unlimited()) return V2GetSession(token = "", username = "guest", quotaBytes = 0L, usedBytes = used(), expiresAt = "")
+        val quota = granted()
+        return V2GetSession(
+            token = "", username = "guest",
+            quotaBytes = quota.coerceAtLeast(1L),
+            usedBytes = if (quota <= 0L) 1L else used(),
+            expiresAt = "",
+        )
+    }
 }

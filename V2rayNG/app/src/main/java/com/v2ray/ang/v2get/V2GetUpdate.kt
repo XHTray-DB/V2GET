@@ -23,12 +23,13 @@ data class V2GetUpdateInfo(val version: String, val url: String, val notes: Stri
     }
 
     /** Opens the update screen over everything else; it cannot be left except by updating. */
-    fun show(context: Context) {
+    fun show(context: Context, forced: Boolean = true) {
         context.startActivity(
             Intent(context, V2GetUpdateActivity::class.java)
                 .putExtra(V2GetUpdateActivity.EXTRA_VERSION, version)
                 .putExtra(V2GetUpdateActivity.EXTRA_URL, url)
                 .putExtra(V2GetUpdateActivity.EXTRA_NOTES, notes)
+                .putExtra(V2GetUpdateActivity.EXTRA_FORCED, forced)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         )
     }

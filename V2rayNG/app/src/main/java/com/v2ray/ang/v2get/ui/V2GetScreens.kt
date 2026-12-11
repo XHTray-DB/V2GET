@@ -145,7 +145,10 @@ fun ConnectTab(
                 text = announcement.text,
                 action = if (announcement.url.isNotBlank()) stringResource(R.string.v2get_announcement_open) else null,
                 onAction = {
-                    runCatching {
+                    if (com.v2ray.ang.v2get.V2GetApkInstaller.looksLikeApk(announcement.url)) {
+                        // A new version announced with a direct APK link downloads and installs inside the app.
+                        com.v2ray.ang.v2get.V2GetUpdateInfo("", announcement.url, announcement.text).show(noticeContext, forced = false)
+                    } else runCatching {
                         noticeContext.startActivity(
                             android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(announcement.url))
                                 .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)

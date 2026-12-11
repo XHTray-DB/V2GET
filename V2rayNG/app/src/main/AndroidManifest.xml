@@ -28,6 +28,7 @@
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- V2GET: from Android 11 on an app sees only a few of the installed apps unless it holds this; the split
          tunneling list (PerAppProxyActivity, via AppManagerUtil.loadNetworkAppList) must list every app, such as
          the app stores and file sharing apps, or the person cannot choose them. The build is not for Google Play,

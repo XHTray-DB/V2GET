@@ -42,13 +42,34 @@ object V2GetForceUpdate {
         null
     }
 
-    /** What the update screen shows while the demand stands; null when there is none. */
-    fun pendingInfo(): V2GetUpdateInfo? = read()?.let {
-        fun t(n: String) = it.get(n)?.takeIf { e -> e.isJsonPrimitive }?.asString.orEmpty()
-        V2GetUpdateInfo(t("version"), t("url").ifBlank { RELEASES_URL }, t("notes"))
+    /** True when version name [a] is newer than [b] (numbers compared part by part: 5.0.2 > 5.0.1); false if either is unreadable. */
+    internal fun isNewer(a: String, b: String): Boolean {
+        fun parts(v: String) = Regex("^v?(\\d+(?:\\.\\d+){0,3})", RegexOption.IGNORE_CASE).find(v.trim())?.groupValues?.get(1)?.split('.')?.map { it.toInt() }
+        val x = parts(a) ?: return false
+        val y = parts(b) ?: return false
+        for (i in 0 until maxOf(x.size, y.size)) {
+            val d = x.getOrElse(i) { 0 } - y.getOrElse(i) { 0 }
+            if (d != 0) return d > 0
+        }
+        return false
     }
 
-    fun pending(): Boolean = read() != null
+    /**
+     * What the update screen shows while the demand stands; null when there is none. A demand whose version is not
+     * newer than this app's own is no demand: updating to it would change nothing, so the app is never held for it.
+     */
+    fun pendingInfo(): V2GetUpdateInfo? {
+        val o = read() ?: return null
+        fun t(n: String) = o.get(n)?.takeIf { e -> e.isJsonPrimitive }?.asString.orEmpty()
+        val version = t("version")
+        if (version.isNotBlank() && !isNewer(version, BuildConfig.VERSION_NAME)) {
+            clear()
+            return null
+        }
+        return V2GetUpdateInfo(version, t("url").ifBlank { RELEASES_URL }, t("notes"))
+    }
+
+    fun pending(): Boolean = pendingInfo() != null
 
     fun clear() = MmkvManager.encodeSettings(KEY, "")
 
@@ -71,8 +92,11 @@ object V2GetForceUpdate {
             if (conn.responseCode != 200) return
             val root = JsonParser.parseString(conn.inputStream.bufferedReader().use { it.readText() }).asJsonObject
             val min = root.get("min_version_code")?.takeIf { it.isJsonPrimitive }?.asInt ?: 0
-            if (min > BuildConfig.VERSION_CODE) {
-                fun t(n: String) = root.get(n)?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+            fun t(n: String) = root.get(n)?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+            // The build code alone is not enough: it is the same in every release, so a file that asks for more than
+            // it would hold the newest app too. The file must also name a version newer than this one.
+            val latest = t("latest_version")
+            if (min > BuildConfig.VERSION_CODE && (latest.isBlank() || isNewer(latest, BuildConfig.VERSION_NAME))) {
                 write(V2GetUpdateInfo(t("latest_version"), t("update_url").ifBlank { RELEASES_URL }, t("notes")), SRC_REMOTE)
             } else if (read()?.get("source")?.asString == SRC_REMOTE) {
                 clear()

@@ -91,6 +91,10 @@ class V2GetMainActivity : HelperBaseComponentActivity() {
         }
 
     /** The ad shown after a guest with nothing left connected: whether it was watched or left, the tunnel ends and the person connects again. */
+    /** The paid-plan message on the screen, if any; [promoAt] keeps it from coming twice within two minutes after a connection. */
+    private var promo by mutableStateOf<PromoKind?>(null)
+    private var promoAt = 0L
+
     private val adLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
             com.v2ray.ang.v2get.V2GetGuest.endAdPhase()
@@ -105,10 +109,9 @@ class V2GetMainActivity : HelperBaseComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        // There is no login screen: a person without an account is a guest from the first start.
         if (!V2GetAuthManager.isLoggedIn() && !com.v2ray.ang.v2get.V2GetGuest.active()) {
-            startActivity(Intent(this, V2GetLoginActivity::class.java))
-            finish()
-            return
+            com.v2ray.ang.v2get.V2GetGuest.enter()
         }
         // A required update that is written down holds even offline: the update screen comes first.
         com.v2ray.ang.v2get.V2GetForceUpdate.pendingInfo()?.let {
@@ -188,11 +191,10 @@ class V2GetMainActivity : HelperBaseComponentActivity() {
         val context = LocalContext.current
         // The exact reason of a failure stays on screen in a dialog until it is closed.
         var errorText by remember { mutableStateOf<String?>(null) }
-        var quotaDialog by remember { mutableStateOf(false) }
         LaunchedEffect(state.notice) {
             when (val notice = state.notice) {
                 null -> return@LaunchedEffect
-                V2GetNotice.QuotaExhausted -> quotaDialog = true
+                V2GetNotice.QuotaExhausted -> promo = PromoKind.BLOCKED
                 V2GetNotice.Expired -> context.toast(context.getString(R.string.v2get_subscription_expired))
                 is V2GetNotice.StartFailure -> {
                     // Zero-Drop: another server is tried before the person is told; the dialog comes when none is left.
@@ -204,37 +206,16 @@ class V2GetMainActivity : HelperBaseComponentActivity() {
             }
             viewModel.noticeShown()
         }
-        if (quotaDialog) {
-            val adOffered = com.v2ray.ang.v2get.V2GetGuest.adAvailable()
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                AlertDialog(
-                    onDismissRequest = { quotaDialog = false },
-                    title = { Text("حجم رایگان تمام شد") },
-                    text = {
-                        Text(
-                            if (adOffered) {
-                                "حجم رایگان شما به پایان رسید.\n\n" +
-                                    "با دیدن یک تبلیغ کوتاه حجم جدید می‌گیرید. بعد از آن دوباره وصل شوید."
-                            } else {
-                                "حجم رایگان شما به پایان رسید.\n\n" +
-                                    "برای خرید اکانت پولی (بدون محدودیت) به آیدی تلگرام @axis_developer پیام بدهید، " +
-                                    "یا بعداً دوباره امتحان کنید."
-                            }
-                        )
-                    },
-                    confirmButton = {
-                        if (adOffered) {
-                            TextButton(onClick = {
-                                quotaDialog = false
-                                startActivity(Intent(this@V2GetMainActivity, V2GetAdActivity::class.java))
-                            }) { Text("تماشای تبلیغ و دریافت حجم") }
-                        } else {
-                            TextButton(onClick = { quotaDialog = false; openSupport(context) }) { Text("خرید اکانت از تلگرام") }
-                        }
-                    },
-                    dismissButton = { TextButton(onClick = { quotaDialog = false }) { Text("صبر می‌کنم") } },
-                )
-            }
+        promo?.let { kind ->
+            V2GetPromoDialog(
+                kind = kind,
+                onBuy = { promo = null; openSupport(context) },
+                onContinue = {
+                    promo = null
+                    if (kind == PromoKind.BEFORE) { failedServers.clear(); requestStart(auto = true) }
+                },
+                onClose = { promo = null },
+            )
         }
         errorText?.let { text ->
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
@@ -257,6 +238,12 @@ class V2GetMainActivity : HelperBaseComponentActivity() {
             }
             if (state.connection == V2GetConnection.Disconnected && !V2GetAdActivity.showing) {
                 com.v2ray.ang.v2get.V2GetGuest.endAdPhase()
+            }
+            if (state.connection == V2GetConnection.Connected && !V2GetAuthManager.isLoggedIn() &&
+                !com.v2ray.ang.v2get.V2GetGuest.inAdPhase() && System.currentTimeMillis() - promoAt > 120_000L
+            ) {
+                promo = PromoKind.AFTER
+                promoAt = System.currentTimeMillis()
             }
             if (state.connection == V2GetConnection.Connected) {
                 failedServers.clear()
@@ -284,10 +271,7 @@ class V2GetMainActivity : HelperBaseComponentActivity() {
             }
         }
         LaunchedEffect(account.loggedOut) {
-            if (account.loggedOut) {
-                startActivity(Intent(this@V2GetMainActivity, V2GetLoginActivity::class.java))
-                finish()
-            }
+            if (account.loggedOut) com.v2ray.ang.v2get.V2GetGuest.enter()
         }
 
         // The design is written right to left, and the screens are Persian-only.
@@ -384,6 +368,12 @@ class V2GetMainActivity : HelperBaseComponentActivity() {
     private fun toggleConnection() {
         val state = viewModel.uiState.value
         if (state.connection == V2GetConnection.Disconnected) {
+            // A guest sees the paid-plan message first; "continue" there starts the connection.
+            if (!V2GetAuthManager.isLoggedIn()) {
+                promo = PromoKind.BEFORE
+                promoAt = System.currentTimeMillis()
+                return
+            }
             failedServers.clear()
             requestStart(auto = true)
         } else if (state.phase != V2GetPhase.None) {

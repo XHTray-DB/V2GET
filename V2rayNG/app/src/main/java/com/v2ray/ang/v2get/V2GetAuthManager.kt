@@ -128,6 +128,23 @@ object V2GetAuthManager {
         data class Failed(val reason: String) : SyncResult()
     }
 
+    /**
+     * The panel for a guest is reached through the tunnel when it is up. The app itself stays out of the VPN, so on a
+     * network that blocks the panel the answer (announcements, the ad, the guest volume) would otherwise never come.
+     */
+    private fun openViaTunnel(url: String): HttpURLConnection {
+        val u = URL(url)
+        val port = try { com.v2ray.ang.handler.SettingsManager.getSocksPort() } catch (_: Exception) { 0 }
+        val up = port > 0 && try {
+            java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", port), 150) }
+            true
+        } catch (_: Exception) {
+            false
+        }
+        val proxy = if (up) java.net.Proxy(java.net.Proxy.Type.SOCKS, java.net.InetSocketAddress("127.0.0.1", port)) else null
+        return (if (proxy != null) u.openConnection(proxy) else u.openConnection()) as HttpURLConnection
+    }
+
     private fun apiBase(): String = BuildConfig.V2GET_API_URL.trim().trimEnd('/')
 
     /** Replaces the quota, usage and expiry of the stored session with the panel's figures. */
@@ -154,7 +171,7 @@ object V2GetAuthManager {
         if (!V2GetGuest.syncDue()) return guest
         var conn: HttpURLConnection? = null
         return try {
-            conn = (URL("${apiBase()}/api/v1/guest/ping").openConnection() as HttpURLConnection).apply {
+            conn = openViaTunnel("${apiBase()}/api/v1/guest/ping").apply {
                 requestMethod = "POST"
                 setRequestProperty("Content-Type", "application/json")
                 setRequestProperty(APP_VERSION_HEADER, BuildConfig.VERSION_NAME)

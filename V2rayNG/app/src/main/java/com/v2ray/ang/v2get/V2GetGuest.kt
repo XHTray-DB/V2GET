@@ -123,8 +123,9 @@ object V2GetGuest {
     /** How many more times today this guest may watch an ad to get the day's quota back; 0 when the ad is off. */
     @Synchronized
     fun adResetsLeft(): Int {
-        if (!MmkvManager.decodeSettingsBool(KEY_AD_ON, false)) return 0
-        val max = MmkvManager.decodeSettingsLong(KEY_AD_MAX, 0L).toInt()
+        // Until the panel has answered, the ad is on with three a day: a panel the phone cannot reach must not leave a guest with nothing.
+        if (!MmkvManager.decodeSettingsBool(KEY_AD_ON, true)) return 0
+        val max = MmkvManager.decodeSettingsLong(KEY_AD_MAX, 3L).toInt()
         val done = if (MmkvManager.decodeSettingsString(KEY_AD_DAY) == LocalDate.now().toString()) {
             MmkvManager.decodeSettingsLong(KEY_AD_COUNT, 0L).toInt()
         } else 0

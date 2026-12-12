@@ -681,7 +681,14 @@ fun ServersTab(state: V2GetUiState, onConnect: (String) -> Unit, onDisconnect: (
 // ---------------------------------------------------------------------------------------------
 
 @Composable
-fun AccountTab(session: V2GetSession?, onCopyId: (String) -> Unit, onLogout: () -> Unit, onSendReport: () -> Unit = {}) {
+fun AccountTab(
+    session: V2GetSession?,
+    onCopyId: (String) -> Unit,
+    onSendReport: () -> Unit = {},
+    activating: Boolean = false,
+    activationError: String? = null,
+    onActivate: (String) -> Unit = {},
+) {
     val unlimited = session != null && session.quotaBytes <= 0
     val totalGb = session?.let { V2GetQuota.toGigabytes(it.quotaBytes) } ?: 0.0
     val usedText = V2GetQuota.formatBytes(session?.usedBytes ?: 0L)
@@ -832,18 +839,57 @@ fun AccountTab(session: V2GetSession?, onCopyId: (String) -> Unit, onLogout: () 
             }
         }
         Spacer(Modifier.height(18.dp))
-        OutlinedButton(
-            onClick = onLogout,
-            shape = RoundedCornerShape(18.dp),
-            border = androidx.compose.foundation.BorderStroke(1.dp, V2G.Border),
-            colors = ButtonDefaults.outlinedButtonColors(containerColor = V2G.Surface),
-            modifier = Modifier.fillMaxWidth().height(54.dp),
-        ) {
-            V2Icon(R.drawable.ic_v2g_logout, V2G.Rose, 20.dp)
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.v2get_account_logout), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = V2G.Rose)
-        }
+        ActivationCard(session?.token.orEmpty(), activating, activationError, onActivate)
         Spacer(Modifier.height(24.dp))
+    }
+}
+
+/** The field for the account's activation code: the only way to sign in, and the way to change to another account. */
+@Composable
+private fun ActivationCard(tokenKey: String, activating: Boolean, error: String?, onActivate: (String) -> Unit) {
+    // A new account clears what was typed.
+    val code = remember(tokenKey) { androidx.compose.runtime.mutableStateOf("") }
+    GlassCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(18.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                V2Icon(R.drawable.ic_v2g_key, V2G.Hot, 22.dp)
+                Spacer(Modifier.width(8.dp))
+                Text("کد فعال‌سازی اکانت", fontSize = 16.sp, fontWeight = FontWeight.Black, color = V2G.Ink)
+            }
+            Spacer(Modifier.height(6.dp))
+            Text("کد اکانت خود را وارد کنید تا حجم و اشتراک شما فعال شود.", fontSize = 12.sp, color = V2G.Muted)
+            Spacer(Modifier.height(12.dp))
+            androidx.compose.material3.OutlinedTextField(
+                value = code.value,
+                onValueChange = { code.value = it },
+                enabled = !activating,
+                singleLine = true,
+                placeholder = { Text("کد فعال‌سازی") },
+                textStyle = androidx.compose.ui.text.TextStyle(
+                    fontFamily = V2G.Mono, fontSize = 15.sp, color = V2G.Ink,
+                    textDirection = androidx.compose.ui.text.style.TextDirection.Ltr,
+                ),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Ascii),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (!error.isNullOrEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                Text(error, color = V2G.Error, fontSize = 13.sp)
+            }
+            Spacer(Modifier.height(12.dp))
+            Box(
+                Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(26.dp)).background(V2G.BrandBrush)
+                    .clickable(enabled = !activating, role = Role.Button) { onActivate(code.value) },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (activating) {
+                    androidx.compose.material3.CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
+                } else {
+                    Text("فعال‌سازی اکانت", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
     }
 }
 

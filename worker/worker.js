@@ -822,6 +822,12 @@ function renderGuests(box) {
   if (!list.length) { box.appendChild(h("div", { class: "empty", text: "مهمانی پیدا نشد" })); return; }
   list.forEach(function (x) { box.appendChild(devRow(x, false)); });
 }
+function genCode() {
+  var chars = "abcdefghjkmnpqrstuvwxyz23456789";
+  var a = new Uint32Array(16); crypto.getRandomValues(a);
+  var s = ""; for (var i = 0; i < a.length; i++) s += chars[a[i] % chars.length];
+  return s;
+}
 function genPass() {
   var chars = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   var a = new Uint32Array(10); crypto.getRandomValues(a);
@@ -938,12 +944,7 @@ function openUser(username) {
       patch(u, { maxDevices: devIn.value === "" ? null : Number(devIn.value) });
     }, "")])]),
 
-    h("div", { class: "sec" }, [h("label", { text: "رمز" }), h("div", { class: "row2" }, [passIn, chipBtn("ساخت رمز تصادفی", function () { passIn.value = genPass(); })]),
-      h("div", { class: "btns" }, [chipBtn("ثبت رمز", function () {
-        if (passIn.value.length < 8) { say("رمز حداقل ۸ حرف"); return; }
-        var pw = passIn.value;
-        patch(u, { password: pw }, "رمز عوض شد").then(function () { copy("نام کاربری: " + u.username + NL + "رمز: " + pw); });
-      }, ""), chipBtn("کپی نام کاربری", function () { copy(u.username); })])]),
+    h("div", { class: "sec" }, [h("label", { text: "کد فعال‌سازی" }), h("div", { class: "btns" }, [chipBtn("کپی کد فعال‌سازی", function () { copy(u.username); })])]),
 
     h("div", { class: "sec", id: "u-devs" }, [h("label", { text: "دستگاه‌ها و IP" }), h("div", { class: "muted", text: "در حال بارگذاری..." })]),
 
@@ -971,21 +972,21 @@ function loadUserDevices(username) {
 
 function openNew() {
   var f = {
-    user: h("input", { dir: "ltr", autocapitalize: "off" }), pass: h("input", { dir: "ltr", value: genPass() }),
+    user: h("input", { dir: "ltr", autocapitalize: "off", value: genCode() }),
     quota: h("input", { type: "number", value: "50", dir: "ltr" }), days: h("input", { type: "number", value: "30", dir: "ltr" }),
     name: h("input"), plan: h("input")
   };
   sheet([
     h("h3", { text: "کاربر جدید" }),
-    h("label", { text: "نام کاربری" }), f.user,
-    h("label", { text: "رمز (حداقل ۸ حرف)" }), h("div", { class: "row2" }, [f.pass, chipBtn("رمز تصادفی", function () { f.pass.value = genPass(); })]),
+    h("label", { text: "کد فعال‌سازی (۸ تا ۳۲ حرف کوچک انگلیسی، عدد، نقطه یا خط)" }), h("div", { class: "row2" }, [f.user, chipBtn("کد تصادفی", function () { f.user.value = genCode(); })]),
     h("div", { class: "row2" }, [h("div", {}, [h("label", { text: "حجم (GB، ۰ = نامحدود)" }), f.quota]), h("div", {}, [h("label", { text: "مدت (روز)" }), f.days])]),
     h("div", { class: "row2" }, [h("div", {}, [h("label", { text: "نام نمایشی" }), f.name]), h("div", {}, [h("label", { text: "نوع اشتراک" }), f.plan])]),
     h("div", { class: "btns" }, [h("button", { text: "ساخت کاربر", onclick: function () {
-      var body = { username: f.user.value.trim(), password: f.pass.value, quotaGB: Number(f.quota.value) || 0, days: Number(f.days.value) || 0, displayName: f.name.value.trim(), plan: f.plan.value.trim() };
-      if (!body.username) { say("نام کاربری لازم است"); return; }
+      var code = f.user.value.trim().toLowerCase();
+      var body = { username: code, password: code, quotaGB: Number(f.quota.value) || 0, days: Number(f.days.value) || 0, displayName: f.name.value.trim(), plan: f.plan.value.trim() };
+      if (!/^[a-z0-9._-]{8,32}$/.test(code)) { say("کد باید ۸ تا ۳۲ حرف کوچک انگلیسی، عدد، نقطه یا خط باشد"); return; }
       api("/api/v1/admin/user", body).then(function () { return load(); }).then(function () {
-        var text = "نام کاربری: " + body.username + NL + "رمز: " + body.password;
+        var text = "کد فعال‌سازی: " + code;
         sheet([h("h3", { text: "کاربر ساخته شد ✓" }), h("div", { class: "card", style: "white-space:pre-wrap;direction:rtl;user-select:all", text: text }),
           h("div", { class: "btns" }, [h("button", { text: "کپی اطلاعات", onclick: function () { copy(text); } }), chipBtn("بستن", closeSheet)])]);
       }).catch(fail);

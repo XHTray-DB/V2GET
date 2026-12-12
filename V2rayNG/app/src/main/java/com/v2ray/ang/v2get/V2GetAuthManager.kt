@@ -33,6 +33,15 @@ object V2GetAuthManager {
 
     fun isLoggedIn(): Boolean = V2GetSession.load() != null
 
+    /**
+     * Signs in with an activation code alone. The panel's account is named by its code and the same code is its secret
+     * (the admin creates it so), so the person has one thing to type; the code is read as lower case, like the panel does.
+     */
+    suspend fun loginWithCode(apiUrl: String, code: String): LoginResult {
+        val clean = code.trim().lowercase()
+        return loginWithCredentials(apiUrl, clean, clean)
+    }
+
     suspend fun loginWithCredentials(apiUrl: String, username: String, password: String): LoginResult =
         withContext(Dispatchers.IO) {
             val endpoint = loginEndpoint(apiUrl) ?: return@withContext LoginResult.Failure(LoginError.NO_SERVER)

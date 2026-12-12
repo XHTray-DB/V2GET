@@ -191,19 +191,6 @@ class V2GetAccountActivity : BaseComponentActivity() {
                 }
             }
 
-            Spacer(Modifier.height(32.dp))
-
-            OutlinedButton(
-                onClick = onLogout,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth().height(50.dp),
-            ) {
-                Text(
-                    stringResource(R.string.v2get_account_logout),
-                    color = scheme.secondary,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
         }
     }
 

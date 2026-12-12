@@ -8,9 +8,9 @@
     <string name="v2get_login_username" translatable="false">نام کاربری</string>
     <string name="v2get_login_password" translatable="false">رمز عبور</string>
     <string name="v2get_login_submit" translatable="false">ورود و فعال‌سازی اشتراک</string>
-    <string name="v2get_login_empty" translatable="false">نام کاربری و رمز عبور را وارد کنید</string>
+    <string name="v2get_login_empty" translatable="false">کد فعال‌سازی را وارد کنید</string>
     <string name="v2get_login_no_server" translatable="false">آدرس سرور در این نسخه تنظیم نشده است</string>
-    <string name="v2get_login_bad_credentials" translatable="false">نام کاربری یا رمز عبور نامعتبر است.</string>
+    <string name="v2get_login_bad_credentials" translatable="false">کد فعال‌سازی نامعتبر است.</string>
     <string name="v2get_login_server_error" translatable="false">خطای سرور: %1$d</string>
     <string name="v2get_login_network_error" translatable="false">اتصال به سرور برقرار نشد.</string>
     <string name="v2get_login_bad_response" translatable="false">پاسخ سرور قابل خواندن نیست.</string>

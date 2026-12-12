@@ -98,23 +98,6 @@ fun DailyUsageBar(session: V2GetSession?, modifier: Modifier = Modifier) {
                     )
                 }
             }
-            // A guest may watch an ad to get the day's quota back, a few times a day (the panel sets how many).
-            val adContext = androidx.compose.ui.platform.LocalContext.current
-            if (guest && V2GetGuest.adAvailable()) {
-                Spacer(Modifier.height(12.dp))
-                Box(
-                    Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(23.dp)).background(V2G.BrandBrush)
-                        .clickable(role = Role.Button) {
-                            adContext.startActivity(android.content.Intent(adContext, V2GetAdActivity::class.java))
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        "تماشای تبلیغ و دریافت ${V2GetQuota.formatBytes(V2GetGuest.limitBytes())} حجم (${V2GetGuest.adResetsLeft()} بار امروز)",
-                        color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                    )
-                }
-            }
         }
     }
 }

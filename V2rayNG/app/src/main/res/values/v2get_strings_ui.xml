@@ -87,13 +87,13 @@
     <string name="v2get_login_tab_user" translatable="false">نام کاربری و رمز</string>
     <string name="v2get_login_tab_license" translatable="false">لینک ساب / لایسنس</string>
     <string name="v2get_login_license_soon" translatable="false">این بخش به‌زودی فعال خواهد شد</string>
-    <string name="v2get_login_field_user" translatable="false">نام کاربری</string>
-    <string name="v2get_login_field_user_hint" translatable="false">نام کاربری خود را وارد کنید</string>
+    <string name="v2get_login_field_user" translatable="false">کد فعال‌سازی</string>
+    <string name="v2get_login_field_user_hint" translatable="false">کد فعال‌سازی اکانت را وارد کنید</string>
     <string name="v2get_login_field_pass" translatable="false">رمز عبور اختصاصی</string>
     <string name="v2get_login_show_pass" translatable="false">نمایش رمز</string>
     <string name="v2get_login_hide_pass" translatable="false">پنهان کردن رمز</string>
     <string name="v2get_login_secure_title" translatable="false">ورود امن</string>
-    <string name="v2get_login_secure_body" translatable="false">رمز عبور فقط روی اتصال HTTPS به سرور ارسال می‌شود.</string>
+    <string name="v2get_login_secure_body" translatable="false">کد فعال‌سازی فقط روی اتصال HTTPS به سرور ارسال می‌شود.</string>
     <string name="v2get_login_cta" translatable="false">ورود و اتصال به شبکه V2GET</string>
     <string name="v2get_login_support" translatable="false">پشتیبانی و خرید اکانت در تلگرام</string>
     <string name="v2get_login_footer" translatable="false">V2GET • طراحی‌شده برای پایداری حداکثری و دور زدن فیلترینگ</string>

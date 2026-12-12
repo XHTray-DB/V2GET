@@ -98,12 +98,21 @@ class V2GetMainActivity : HelperBaseComponentActivity() {
     private val adLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
             com.v2ray.ang.v2get.V2GetGuest.endAdPhase()
-            cancelConnection()
-            if (it.resultCode == RESULT_OK) toast("حجم شما اضافه شد؛ دوباره وصل شوید")
+            if (it.resultCode == RESULT_OK) {
+                // The ad was watched: the volume the panel set is already added, and the tunnel simply goes on.
+                toast("حجم شما اضافه شد")
+            } else {
+                // The ad was left before the end: nothing is given, and the tunnel ends.
+                cancelConnection()
+            }
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Every third entry into the app (not a turn of the screen) a guest sees the paid-plan banner.
+        if (savedInstanceState == null && V2GetPromoCounter.entryDue() && !V2GetAuthManager.isLoggedIn()) {
+            promo = PromoKind.BANNER
+        }
         checkAndRequestPermission(PermissionType.POST_NOTIFICATIONS) {}
     }
 
@@ -210,10 +219,6 @@ class V2GetMainActivity : HelperBaseComponentActivity() {
             V2GetPromoDialog(
                 kind = kind,
                 onBuy = { promo = null; openSupport(context) },
-                onContinue = {
-                    promo = null
-                    if (kind == PromoKind.BEFORE) { failedServers.clear(); requestStart(auto = true) }
-                },
                 onClose = { promo = null },
             )
         }
@@ -238,12 +243,6 @@ class V2GetMainActivity : HelperBaseComponentActivity() {
             }
             if (state.connection == V2GetConnection.Disconnected && !V2GetAdActivity.showing) {
                 com.v2ray.ang.v2get.V2GetGuest.endAdPhase()
-            }
-            if (state.connection == V2GetConnection.Connected && !V2GetAuthManager.isLoggedIn() &&
-                !com.v2ray.ang.v2get.V2GetGuest.inAdPhase() && System.currentTimeMillis() - promoAt > 120_000L
-            ) {
-                promo = PromoKind.AFTER
-                promoAt = System.currentTimeMillis()
             }
             if (state.connection == V2GetConnection.Connected) {
                 failedServers.clear()
@@ -317,11 +316,9 @@ class V2GetMainActivity : HelperBaseComponentActivity() {
                             session = state.session,
                             onCopyId = ::copyAccountId,
                             onSendReport = ::sendReport,
-                            onLogout = {
-                                // The core of the account goes first: a tunnel left running would outlive the profile it was built from.
-                                LauncherManager.stopService(this@V2GetMainActivity)
-                                accountViewModel.logout()
-                            },
+                            activating = activating,
+                            activationError = activationError,
+                            onActivate = ::activate,
                         )
                         V2GetTab.Settings -> SettingsTab(
                             versionName = BuildConfig.VERSION_NAME,
@@ -360,6 +357,65 @@ class V2GetMainActivity : HelperBaseComponentActivity() {
         }
     }
 
+    /** The activation-code field of the account tab: whether a code is being checked, and why the last one failed. */
+    private var activating by mutableStateOf(false)
+    private var activationError by mutableStateOf<String?>(null)
+
+    /**
+     * Signs in with an activation code (the only way in now). The code is checked by the panel and the account's
+     * configuration fetched before anything changes; only then is the running tunnel ended and the guest (or the
+     * account signed in before) replaced by the new account.
+     */
+    private fun activate(code: String) {
+        if (activating) return
+        val clean = code.trim()
+        if (clean.isEmpty()) {
+            activationError = "کد فعال‌سازی را وارد کنید"
+            return
+        }
+        activating = true
+        activationError = null
+        lifecycleScope.launch {
+            val result = V2GetAuthManager.loginWithCode(BuildConfig.V2GET_API_URL, clean)
+            when (result) {
+                is V2GetAuthManager.LoginResult.Failure -> activationError = when (result.error) {
+                    V2GetAuthManager.LoginError.BAD_CREDENTIALS -> getString(R.string.v2get_login_bad_credentials)
+                    V2GetAuthManager.LoginError.SERVER -> getString(R.string.v2get_login_server_error, result.httpCode)
+                    V2GetAuthManager.LoginError.NETWORK -> getString(R.string.v2get_login_network_error)
+                    V2GetAuthManager.LoginError.BAD_RESPONSE -> getString(R.string.v2get_login_bad_response)
+                    V2GetAuthManager.LoginError.NO_SERVER -> getString(R.string.v2get_login_no_server)
+                }
+                is V2GetAuthManager.LoginResult.UpdateRequired -> result.info.show(this@V2GetMainActivity)
+                is V2GetAuthManager.LoginResult.Blocked -> V2GetBlock.show(this@V2GetMainActivity, result.reason)
+                is V2GetAuthManager.LoginResult.Success -> {
+                    // The tunnel of the old identity goes first: it must not outlive the profile it was built from.
+                    LauncherManager.stopService(this@V2GetMainActivity)
+                    val detail = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        if (V2GetAuthManager.isLoggedIn()) V2GetAuthManager.logout()
+                        val failure = V2GetConfigSource.refreshProfile()
+                        if (failure == null) {
+                            V2GetBlock.clear()
+                            com.v2ray.ang.v2get.V2GetSession.save(result.session)
+                            V2GetAuthManager.flushPending()
+                        } else {
+                            // Nothing was signed in: the person goes on as a guest.
+                            com.v2ray.ang.v2get.V2GetGuest.enter()
+                        }
+                        failure
+                    }
+                    if (detail == null) {
+                        toast("اکانت شما فعال شد")
+                        viewModel.refresh()
+                        viewModel.reloadServers()
+                    } else {
+                        activationError = getString(R.string.v2get_login_bad_core) + "\n" + detail
+                    }
+                }
+            }
+            activating = false
+        }
+    }
+
     private fun copyAccountId(id: String) {
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText(getString(R.string.v2get_account_id_label), id))
@@ -368,12 +424,6 @@ class V2GetMainActivity : HelperBaseComponentActivity() {
     private fun toggleConnection() {
         val state = viewModel.uiState.value
         if (state.connection == V2GetConnection.Disconnected) {
-            // A guest sees the paid-plan message first; "continue" there starts the connection.
-            if (!V2GetAuthManager.isLoggedIn()) {
-                promo = PromoKind.BEFORE
-                promoAt = System.currentTimeMillis()
-                return
-            }
             failedServers.clear()
             requestStart(auto = true)
         } else if (state.phase != V2GetPhase.None) {

@@ -86,15 +86,15 @@ class V2GetLoginViewModel(private val apiUrl: String = BuildConfig.V2GET_API_URL
     private val _state = MutableStateFlow(V2GetLoginState())
     val state: StateFlow<V2GetLoginState> = _state.asStateFlow()
 
-    fun login(username: String, password: String) {
+    fun login(code: String) {
         if (_state.value.loading) return
-        if (username.isBlank() || password.isBlank()) {
+        if (code.isBlank()) {
             _state.update { it.copy(issue = V2GetLoginIssue.Empty) }
             return
         }
         _state.update { it.copy(loading = true, issue = null) }
         viewModelScope.launch {
-            val result = V2GetAuthManager.loginWithCredentials(apiUrl, username.trim(), password)
+            val result = V2GetAuthManager.loginWithCode(apiUrl, code)
             val next = when (result) {
                 is V2GetAuthManager.LoginResult.Failure ->
                     V2GetLoginState(issue = V2GetLoginIssue.Failed(result.error, result.httpCode))
@@ -152,10 +152,8 @@ class V2GetLoginActivity : BaseComponentActivity() {
     }
 
     @Composable
-    private fun LoginScreen(state: V2GetLoginState, onSubmit: (String, String) -> Unit, onGuest: () -> Unit) {
+    private fun LoginScreen(state: V2GetLoginState, onSubmit: (String) -> Unit, onGuest: () -> Unit) {
         var username by rememberSaveable { mutableStateOf("") }
-        var password by rememberSaveable { mutableStateOf("") }
-        var showPassword by rememberSaveable { mutableStateOf(false) }
 
         Column(
             modifier = Modifier
@@ -240,29 +238,6 @@ class V2GetLoginActivity : BaseComponentActivity() {
                         keyboardType = KeyboardType.Text,
                         transformation = VisualTransformation.None,
                     )
-                    Spacer(Modifier.height(6.dp))
-                    FieldLabel(stringResource(R.string.v2get_login_field_pass), R.drawable.ic_v2g_key)
-                    LoginField(
-                        value = password,
-                        onValueChange = { password = it },
-                        hint = "",
-                        enabled = !state.loading,
-                        keyboardType = KeyboardType.Password,
-                        transformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                        trailing = {
-                            V2Icon(
-                                if (showPassword) R.drawable.ic_v2g_eye_off else R.drawable.ic_v2g_eye,
-                                V2G.Muted,
-                                22.dp,
-                                Modifier.clickable(
-                                    onClickLabel = stringResource(
-                                        if (showPassword) R.string.v2get_login_hide_pass else R.string.v2get_login_show_pass
-                                    ),
-                                    role = Role.Button,
-                                ) { showPassword = !showPassword },
-                            )
-                        },
-                    )
                     state.issue?.let {
                         Text(text = issueText(it), color = V2G.Error, fontSize = 13.sp, modifier = Modifier.fillMaxWidth())
                     }
@@ -286,7 +261,7 @@ class V2GetLoginActivity : BaseComponentActivity() {
                             .shadow(14.dp, RoundedCornerShape(50), ambientColor = V2G.Hot, spotColor = V2G.Hot)
                             .clip(RoundedCornerShape(50))
                             .background(V2G.BrandBrush)
-                            .clickable(enabled = !state.loading, role = Role.Button) { onSubmit(username, password) },
+                            .clickable(enabled = !state.loading, role = Role.Button) { onSubmit(username) },
                     ) {
                         if (state.loading) {
                             CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(26.dp))

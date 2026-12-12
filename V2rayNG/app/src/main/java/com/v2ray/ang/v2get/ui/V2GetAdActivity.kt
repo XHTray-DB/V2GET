@@ -28,7 +28,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import com.v2ray.ang.BuildConfig
-import com.v2ray.ang.ui.base.BaseComponentActivity
+import androidx.appcompat.app.AppCompatActivity
 import com.v2ray.ang.v2get.V2GetGuest
 
 /**
@@ -39,7 +39,7 @@ import com.v2ray.ang.v2get.V2GetGuest
  * ([EXTRA_TUNNEL] true) the page cannot be left: when the time is over the volume is added at once and the screen
  * closes (the main screen ends the tunnel); leaving it by any way before that gives nothing and ends the tunnel too.
  */
-class V2GetAdActivity : BaseComponentActivity() {
+class V2GetAdActivity : AppCompatActivity() {
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var status: TextView
     private lateinit var button: Button

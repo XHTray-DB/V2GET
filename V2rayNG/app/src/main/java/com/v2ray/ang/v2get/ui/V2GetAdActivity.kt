@@ -197,6 +197,10 @@ class V2GetAdActivity : AppCompatActivity() {
     }
 
     private fun render() {
+        try { renderInner() } finally { status.visibility = if (status.text.isNullOrEmpty()) View.GONE else View.VISIBLE }
+    }
+
+    private fun renderInner() {
         when {
             failed -> {
                 status.text = "بارگذاری تبلیغ ناموفق بود؛ اینترنت را بررسی کنید و دوباره امتحان کنید."
@@ -207,9 +211,9 @@ class V2GetAdActivity : AppCompatActivity() {
             }
             left > 0 -> {
                 status.text = when {
-                    !loaded -> "در حال بارگذاری تبلیغ…"
-                    tunnel -> "تبلیغ $index از $total؛ تا $left ثانیه‌ی دیگر ببینید و از این صفحه خارج نشوید. بعد از دیدن همه‌ی تبلیغ‌ها، اتصال شما تا ${V2GetGuest.sessionMinutes()} دقیقه فعال می‌ماند."
-                    else -> "تبلیغ را تا $left ثانیه‌ی دیگر ببینید"
+                    !loaded -> ""
+                    tunnel -> ""
+                    else -> ""
                 }
                 button.isEnabled = false
             }

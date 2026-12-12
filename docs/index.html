@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>دانلود V2GET برای اندروید</title>
+<meta name="description" content="دانلود مستقیم برنامه‌ی V2GET برای اندروید، همراه با اثر انگشت SHA-256 هر فایل و کد منبع.">
+<meta name="color-scheme" content="dark">
+<style>
+:root{
+  --bg:#0A0F1C; --panel:#111A2C; --raise:#17233A; --line:#243350;
+  --ink:#EAF0FB; --muted:#9AA9C4; --blue:#3B82F6; --blue-deep:#2A5FC9; --ok:#5BE3A0; --warn:#F4C46B;
+  --font:"Vazirmatn","Noto Sans Arabic","Segoe UI",Tahoma,system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);line-height:1.8;font-size:16px}
+a{color:var(--blue)}
+:focus-visible{outline:3px solid var(--warn);outline-offset:3px;border-radius:8px}
+main{max-width:640px;margin:0 auto;padding:28px 18px 48px}
+
+/* Hero: the name is the page */
+.brand{display:flex;align-items:center;gap:12px;margin-bottom:28px}
+.mark{width:44px;height:44px;border-radius:14px;background:linear-gradient(145deg,#3B82F6,#1E3F8F);display:grid;place-items:center;font-weight:900;font-size:18px;letter-spacing:-1px;color:#fff}
+.brand span{color:var(--muted);font-size:14px}
+h1{font-size:clamp(40px,12vw,64px);line-height:1.1;margin:0 0 12px;font-weight:900;letter-spacing:-1px}
+.lead{color:var(--muted);margin:0 0 28px;font-size:17px;max-width:30em}
+
+.get{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:64px;border-radius:20px;background:linear-gradient(90deg,#3B82F6,var(--blue-deep));color:#fff;text-decoration:none;font-size:19px;font-weight:800;box-shadow:0 10px 30px -10px rgba(59,130,246,.7)}
+.get[aria-disabled="true"]{background:var(--raise);box-shadow:none;color:var(--muted);pointer-events:none}
+.get svg{width:22px;height:22px}
+.meta{color:var(--muted);font-size:14px;margin:12px 4px 0;min-height:1.8em}
+
+section{margin-top:36px}
+h2{font-size:19px;margin:0 0 12px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px}
+
+/* The fingerprint is the proof: it gets its own box */
+.hash{display:block;direction:ltr;text-align:left;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;word-break:break-all;background:var(--bg);border:1px dashed var(--line);border-radius:12px;padding:12px;color:var(--ok);margin:10px 0}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+button{font:inherit;cursor:pointer;color:var(--ink);background:var(--raise);border:1px solid var(--line);border-radius:12px;padding:8px 16px;min-height:44px}
+button:hover{border-color:var(--blue)}
+.small{font-size:14px;color:var(--muted);margin:8px 0 0}
+code{direction:ltr;unicode-bidi:embed;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:1px 8px;font-size:13px}
+
+details{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:4px 16px}
+summary{cursor:pointer;padding:12px 0;font-weight:700}
+.files{list-style:none;margin:0;padding:0 0 8px}
+.files li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--line)}
+.files b{display:block;font-weight:700}
+.files small{color:var(--muted);font-size:13px}
+.files a{white-space:nowrap;font-weight:700}
+
+ol.steps{margin:0;padding:0;list-style:none;counter-reset:s}
+ol.steps li{counter-increment:s;display:flex;gap:12px;padding:10px 0}
+ol.steps li::before{content:counter(s);flex:none;width:30px;height:30px;border-radius:50%;background:var(--raise);border:1px solid var(--line);display:grid;place-items:center;font-weight:800;font-size:14px;color:var(--blue)}
+ul.plain{margin:0;padding:0 18px 0 0}
+ul.plain li{margin:6px 0}
+footer{margin-top:44px;color:var(--muted);font-size:14px;border-top:1px solid var(--line);padding-top:18px}
+.err{color:var(--warn)}
+</style>
+</head>
+<body>
+<main>
+  <div class="brand"><div class="mark" aria-hidden="true">V2</div><span>برنامه‌ی اندروید</span></div>
+
+  <h1>V2GET</h1>
+  <p class="lead">یک فایل برای همه‌ی گوشی‌ها. مستقیم از گیت‌هاب دانلود می‌شود و اثر انگشتش را می‌توانید پیش از نصب بررسی کنید.</p>
+
+  <a id="get" class="get" href="https://github.com/XHTray-DB/V2GET/releases" aria-disabled="true">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0-5-5m5 5 5-5M5 20h14"/></svg>
+    <span id="get-text">در حال یافتن آخرین نسخه…</span>
+  </a>
+  <p class="meta" id="meta" role="status"></p>
+
+  <section>
+    <h2>بررسی درستی فایل</h2>
+    <div class="panel">
+      <p style="margin:0">اثر انگشت SHA-256 فایلِ بالا:</p>
+      <code class="hash" id="hash" dir="ltr">—</code>
+      <div class="row">
+        <button type="button" id="copy" disabled>کپی اثر انگشت</button>
+        <a id="src" href="https://github.com/XHTray-DB/V2GET">کد منبع برنامه</a>
+      </div>
+      <p class="small">بعد از دانلود، در ترموکس <code>sha256sum V2GET*.apk</code> را بزنید. اگر عدد با بالا یکی نبود، فایل را نصب نکنید.</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>نصب</h2>
+    <div class="panel">
+      <ol class="steps">
+        <li><span>فایل را دانلود کنید.</span></li>
+        <li><span>اگر اندروید پرسید، به مرورگر اجازه‌ی «نصب برنامه‌های ناشناس» بدهید. این برای هر برنامه‌ای که از فروشگاه نیست پرسیده می‌شود.</span></li>
+        <li><span>فایل دانلودشده را باز کنید و «نصب» را بزنید.</span></li>
+      </ol>
+    </div>
+  </section>
+
+  <section>
+    <h2>چه اطلاعاتی ثبت می‌شود</h2>
+    <div class="panel">
+      <ul class="plain">
+        <li>برای مهمان: یک شناسه‌ی تصادفی، مدل گوشی و IP، فقط یک بار در اولین استفاده.</li>
+        <li>برای کاربر با حساب: نام کاربری، مدل گوشی و آخرین IP ورود.</li>
+        <li>مقدار حجم مصرفی برای محاسبه‌ی سهمیه.</li>
+        <li>مهمان‌ها برای دریافت حجم، یک تبلیغ کوتاه از شبکه‌ی A-ADS می‌بینند.</li>
+      </ul>
+      <p class="small">متن بالا را مالک سایت باید با رفتار واقعی برنامه یکی نگه دارد؛ کد برنامه در لینک «کد منبع» قابل بررسی است.</p>
+    </div>
+  </section>
+
+  <footer>
+    <div>همه‌ی نسخه‌ها: <a href="https://github.com/XHTray-DB/V2GET/releases">صفحه‌ی انتشارها در گیت‌هاب</a></div>
+    <div>پشتیبانی: <a href="https://t.me/axis_developer">@axis_developer</a></div>
+  </footer>
+</main>
+
+<script>
+(function () {
+  var REPO = "XHTray-DB/V2GET";
+  var $ = function (id) { return document.getElementById(id); };
+  var fa = function (n, opt) { return Number(n).toLocaleString("fa-IR", opt); };
+  var mb = function (bytes) { return fa(bytes / 1048576, { maximumFractionDigits: 1 }) + " مگابایت"; };
+
+  // One universal APK works on every phone; its file name is V2GET_<version>_universal.apk.
+  function isUniversal(a) {
+    return /\.apk$/i.test(a.name) && a.name.toLowerCase().indexOf("fdroid") < 0 && /_universal\.apk$/i.test(a.name);
+  }
+
+  function fail() {
+    var g = $("get");
+    $("get-text").textContent = "رفتن به صفحه‌ی دانلود در گیت‌هاب";
+    g.setAttribute("aria-disabled", "false");
+    g.href = "https://github.com/" + REPO + "/releases";
+    $("meta").textContent = "آخرین نسخه به‌صورت خودکار خوانده نشد؛ از صفحه‌ی گیت‌هاب بگیرید.";
+    $("meta").className = "meta err";
+  }
+
+  function show(rel) {
+    var apks = (rel.assets || []).filter(isUniversal);
+    if (!apks.length) return fail();
+
+    var main = apks[0];
+    var g = $("get");
+    g.href = main.browser_download_url;
+    g.setAttribute("aria-disabled", "false");
+    $("get-text").textContent = "دانلود V2GET";
+    var version = (rel.tag_name || "").replace(/^v/i, "");
+    var date = rel.published_at ? new Date(rel.published_at).toLocaleDateString("fa-IR") : "";
+    $("meta").textContent = "نسخه " + (version.replace(/[^0-9.]/g, "") || "?").replace(/\d/g, function (d) { return "۰۱۲۳۴۵۶۷۸۹".charAt(d); }) + " | " + mb(main.size) + (date ? " | " + date : "");
+
+    var digest = (main.digest || "").replace(/^sha256:/, "");
+    if (digest) {
+      $("hash").textContent = digest;
+      $("copy").disabled = false;
+      $("copy").onclick = function () {
+        var done = function () { $("copy").textContent = "کپی شد"; setTimeout(function () { $("copy").textContent = "کپی اثر انگشت"; }, 1800); };
+        if (navigator.clipboard) navigator.clipboard.writeText(digest).then(done);
+      };
+    } else {
+      $("hash").textContent = "برای این فایل در گیت‌هاب ثبت نشده";
+    }
+
+  }
+
+  function get(url) {
+    return fetch(url, { headers: { Accept: "application/vnd.github+json" } }).then(function (r) {
+      if (!r.ok) throw new Error(r.status);
+      return r.json();
+    });
+  }
+  // The latest full release; when none is marked as such, the newest of all.
+  get("https://api.github.com/repos/" + REPO + "/releases/latest")
+    .catch(function () { return get("https://api.github.com/repos/" + REPO + "/releases?per_page=1").then(function (l) { return l[0]; }); })
+    .then(function (rel) { if (rel) show(rel); else fail(); })
+    .catch(fail);
+})();
+</script>
+</body>
+</html>

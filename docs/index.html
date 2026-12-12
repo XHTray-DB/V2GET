@@ -1,181 +1,305 @@
 <!doctype html>
 <html lang="fa" dir="rtl">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>دانلود V2GET برای اندروید</title>
-<meta name="description" content="دانلود مستقیم برنامه‌ی V2GET برای اندروید، همراه با اثر انگشت SHA-256 هر فایل و کد منبع.">
-<meta name="color-scheme" content="dark">
-<style>
-:root{
-  --bg:#0A0F1C; --panel:#111A2C; --raise:#17233A; --line:#243350;
-  --ink:#EAF0FB; --muted:#9AA9C4; --blue:#3B82F6; --blue-deep:#2A5FC9; --ok:#5BE3A0; --warn:#F4C46B;
-  --font:"Vazirmatn","Noto Sans Arabic","Segoe UI",Tahoma,system-ui,sans-serif;
-}
-*{box-sizing:border-box}
-html{-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);line-height:1.8;font-size:16px}
-a{color:var(--blue)}
-:focus-visible{outline:3px solid var(--warn);outline-offset:3px;border-radius:8px}
-main{max-width:640px;margin:0 auto;padding:28px 18px 48px}
-
-/* Hero: the name is the page */
-.brand{display:flex;align-items:center;gap:12px;margin-bottom:28px}
-.mark{width:44px;height:44px;border-radius:14px;background:linear-gradient(145deg,#3B82F6,#1E3F8F);display:grid;place-items:center;font-weight:900;font-size:18px;letter-spacing:-1px;color:#fff}
-.brand span{color:var(--muted);font-size:14px}
-h1{font-size:clamp(40px,12vw,64px);line-height:1.1;margin:0 0 12px;font-weight:900;letter-spacing:-1px}
-.lead{color:var(--muted);margin:0 0 28px;font-size:17px;max-width:30em}
-
-.get{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:64px;border-radius:20px;background:linear-gradient(90deg,#3B82F6,var(--blue-deep));color:#fff;text-decoration:none;font-size:19px;font-weight:800;box-shadow:0 10px 30px -10px rgba(59,130,246,.7)}
-.get[aria-disabled="true"]{background:var(--raise);box-shadow:none;color:var(--muted);pointer-events:none}
-.get svg{width:22px;height:22px}
-.meta{color:var(--muted);font-size:14px;margin:12px 4px 0;min-height:1.8em}
-
-section{margin-top:36px}
-h2{font-size:19px;margin:0 0 12px}
-.panel{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px}
-
-/* The fingerprint is the proof: it gets its own box */
-.hash{display:block;direction:ltr;text-align:left;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;word-break:break-all;background:var(--bg);border:1px dashed var(--line);border-radius:12px;padding:12px;color:var(--ok);margin:10px 0}
-.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-button{font:inherit;cursor:pointer;color:var(--ink);background:var(--raise);border:1px solid var(--line);border-radius:12px;padding:8px 16px;min-height:44px}
-button:hover{border-color:var(--blue)}
-.small{font-size:14px;color:var(--muted);margin:8px 0 0}
-code{direction:ltr;unicode-bidi:embed;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:1px 8px;font-size:13px}
-
-details{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:4px 16px}
-summary{cursor:pointer;padding:12px 0;font-weight:700}
-.files{list-style:none;margin:0;padding:0 0 8px}
-.files li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--line)}
-.files b{display:block;font-weight:700}
-.files small{color:var(--muted);font-size:13px}
-.files a{white-space:nowrap;font-weight:700}
-
-ol.steps{margin:0;padding:0;list-style:none;counter-reset:s}
-ol.steps li{counter-increment:s;display:flex;gap:12px;padding:10px 0}
-ol.steps li::before{content:counter(s);flex:none;width:30px;height:30px;border-radius:50%;background:var(--raise);border:1px solid var(--line);display:grid;place-items:center;font-weight:800;font-size:14px;color:var(--blue)}
-ul.plain{margin:0;padding:0 18px 0 0}
-ul.plain li{margin:6px 0}
-footer{margin-top:44px;color:var(--muted);font-size:14px;border-top:1px solid var(--line);padding-top:18px}
-.err{color:var(--warn)}
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#070d18">
+  <meta name="description" content="V2GET for Android — Your Connection, Your Choice. A V2Ray client supporting Xray and v2fly cores.">
+  <title>V2GET — Your Connection, Your Choice</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Vazirmatn:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+  <noscript><link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Vazirmatn:wght@400;500;600;700;800&display=swap" rel="stylesheet"></noscript>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg:#070d18; --panel:#0d1728; --panel2:#101e33; --line:rgba(151,183,225,.13);
+      --text:#edf5ff; --muted:#9aacc4; --blue:#268bff; --cyan:#42d7ff;
+      --blue-soft:rgba(38,139,255,.13); --radius:22px; --max:1120px;
+    }
+    *{box-sizing:border-box}
+    html{scroll-behavior:smooth}
+    body{margin:0;background:var(--bg);color:var(--text);font-family:"Vazirmatn","DM Sans",sans-serif;line-height:1.85}
+    body.en{font-family:"DM Sans","Vazirmatn",sans-serif}
+    a{color:inherit;text-decoration:none}
+    button{font:inherit}
+    .wrap{width:min(var(--max),calc(100% - 40px));margin:auto}
+    .top-glow{position:absolute;inset:0 0 auto;height:700px;pointer-events:none;overflow:hidden;z-index:-1;background:radial-gradient(ellipse at 75% 4%,rgba(22,120,255,.2),transparent 42%),radial-gradient(ellipse at 18% 20%,rgba(0,211,255,.09),transparent 35%)}
+    header{height:82px;display:flex;align-items:center;border-bottom:1px solid var(--line);background:rgba(7,13,24,.72);backdrop-filter:blur(18px);position:sticky;top:0;z-index:10}
+    .nav{display:flex;align-items:center;justify-content:space-between;gap:22px}
+    .brand{display:flex;align-items:center;gap:12px;font-family:"DM Sans",sans-serif;font-weight:800;letter-spacing:.3px;font-size:21px}
+    .logo{width:39px;height:39px;border-radius:13px;display:grid;place-items:center;background:linear-gradient(145deg,#35b8ff,#1762ed);box-shadow:0 8px 28px rgba(38,139,255,.3);color:white;font-size:21px;font-weight:800}
+    .navlinks{display:flex;gap:27px;color:var(--muted);font-size:13px}
+    .navlinks a:hover,.footer a:hover{color:var(--cyan)}
+    .nav-actions{display:flex;align-items:center;gap:10px}
+    .lang,.menu-btn{border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:12px;padding:8px 13px;cursor:pointer}
+    .menu-btn{display:none}
+    .hero{padding:105px 0 75px;display:grid;grid-template-columns:1.12fr .88fr;gap:55px;align-items:center}
+    .eyebrow{display:inline-flex;align-items:center;gap:9px;color:#8fdcff;background:var(--blue-soft);border:1px solid rgba(66,185,255,.2);padding:6px 13px;border-radius:99px;font-size:12px;font-weight:700}
+    .dot{width:7px;height:7px;border-radius:50%;background:#48d6ff;box-shadow:0 0 12px #48d6ff}
+    h1{font-size:clamp(39px,5.4vw,66px);line-height:1.22;letter-spacing:-1.5px;margin:22px 0 18px;font-weight:800}
+    .gradient{background:linear-gradient(100deg,#54cfff 5%,#398cff 55%,#7b9cff);-webkit-background-clip:text;background-clip:text;color:transparent}
+    .lead{font-size:16px;color:var(--muted);max-width:570px;margin:0 0 27px}
+    .actions{display:flex;gap:12px;flex-wrap:wrap}
+    .btn{display:inline-flex;justify-content:center;align-items:center;gap:10px;padding:12px 19px;border-radius:13px;font-weight:700;font-size:14px;transition:.2s;border:1px solid transparent;cursor:pointer}
+    .btn-primary{background:linear-gradient(110deg,#1685ff,#2862e9);box-shadow:0 9px 30px rgba(24,113,255,.24);color:white}
+    .btn-primary:hover{transform:translateY(-2px);box-shadow:0 13px 35px rgba(24,113,255,.34)}
+    .btn-secondary{border-color:var(--line);background:rgba(16,30,51,.7);color:var(--text)}
+    .btn-secondary:hover{border-color:rgba(66,185,255,.5)}
+    .hero-note{color:#71849e;font-size:11px;margin-top:14px}
+    .visual{position:relative;min-height:390px;display:grid;place-items:center}
+    .orb{position:absolute;width:310px;height:310px;border-radius:50%;background:radial-gradient(circle,rgba(31,139,255,.22),rgba(22,92,190,.04) 60%,transparent 72%);filter:blur(5px)}
+    .app-card{position:relative;width:min(100%,360px);padding:23px;border:1px solid rgba(117,183,255,.22);border-radius:27px;background:linear-gradient(150deg,rgba(19,39,67,.94),rgba(9,19,34,.96));box-shadow:0 28px 90px rgba(0,0,0,.4),inset 0 1px rgba(255,255,255,.06);transform:rotate(-3deg)}
+    .app-top{display:flex;align-items:center;justify-content:space-between;color:#a8bdd7;font-size:12px}
+    .app-mark{width:48px;height:48px;border-radius:16px;display:grid;place-items:center;background:linear-gradient(145deg,#35c8ff,#1764ed);font-family:"DM Sans";font-size:24px;font-weight:800;color:#fff;margin:25px 0 13px}
+    .app-card h3{margin:0;font:800 25px "DM Sans";letter-spacing:.4px}
+    .app-card p{color:#91a8c6;font-size:12px;margin:5px 0 24px}
+    .status{border:1px solid rgba(66,215,255,.17);background:rgba(30,139,255,.08);padding:13px;border-radius:14px;display:flex;justify-content:space-between;align-items:center;font-size:12px}
+    .status strong{color:#7ee1ff}
+    .bars{display:flex;gap:5px;align-items:end;height:35px;margin-top:22px}
+    .bars i{display:block;width:7px;border-radius:5px;background:linear-gradient(#47d8ff,#2478ff);opacity:.85}
+    .bars i:nth-child(1){height:13px}.bars i:nth-child(2){height:22px}.bars i:nth-child(3){height:17px}.bars i:nth-child(4){height:31px}.bars i:nth-child(5){height:24px}.bars i:nth-child(6){height:35px}.bars i:nth-child(7){height:19px}
+    .floating{position:absolute;bottom:32px;left:-4px;padding:11px 15px;border:1px solid var(--line);border-radius:14px;background:#0d1a2c;color:#b9cce3;font-size:11px;box-shadow:0 15px 35px #0005}
+    section{padding:67px 0}
+    .section-head{text-align:center;max-width:650px;margin:0 auto 34px}
+    .kicker{color:var(--cyan);font-size:12px;font-weight:800;letter-spacing:.7px}
+    h2{font-size:clamp(25px,3vw,37px);line-height:1.35;margin:8px 0 10px}
+    .section-head p{color:var(--muted);font-size:14px;margin:0}
+    .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:15px}
+    .feature,.step,.privacy-card,.download-card{border:1px solid var(--line);background:linear-gradient(145deg,rgba(16,30,51,.88),rgba(10,20,35,.9));border-radius:19px;padding:22px}
+    .feature-icon{width:42px;height:42px;border-radius:13px;display:grid;place-items:center;color:#72d9ff;background:var(--blue-soft);font-size:20px;margin-bottom:15px}
+    .feature h3,.step h3,.privacy-card h3{font-size:15px;margin:0 0 7px}
+    .feature p,.step p,.privacy-card p{color:var(--muted);font-size:12px;margin:0}
+    .download-area{display:grid;grid-template-columns:1fr .85fr;gap:18px;align-items:stretch}
+    .download-card{padding:28px}
+    .download-card.primary{border-color:rgba(49,151,255,.3);background:radial-gradient(circle at 90% 0,rgba(28,127,255,.17),transparent 45%),linear-gradient(145deg,#10213a,#0a1729)}
+    .download-title{display:flex;justify-content:space-between;align-items:center;gap:10px}
+    .version-pill{font:700 11px "DM Sans";color:#8edfff;background:rgba(38,139,255,.13);padding:5px 10px;border-radius:99px}
+    .download-card h3{font-size:21px;margin:10px 0 4px}
+    .download-card p{font-size:12px;color:var(--muted);margin:0 0 18px}
+    .download-link{width:100%}
+    .hash{margin-top:19px;padding:14px;border:1px solid var(--line);background:rgba(3,10,20,.4);border-radius:13px}
+    .hash small{display:block;color:var(--muted);font-size:11px;margin-bottom:6px}
+    .hash-row{display:flex;gap:8px;align-items:center}
+    code{font:11px "DM Sans",monospace;color:#9edfff;overflow-wrap:anywhere;direction:ltr;text-align:left;flex:1}
+    .copy{background:#152a44;color:#d9efff;border:1px solid var(--line);border-radius:9px;padding:6px 10px;cursor:pointer;font-size:11px}
+    .hash-help{font-size:11px!important;margin:10px 0 0!important}
+    .steps{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+    .step-num{font:800 12px "DM Sans";color:#62ceff;margin-bottom:13px}
+    .privacy-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}
+    .privacy-card ul{margin:10px 0 0;padding-inline-start:18px;color:var(--muted);font-size:12px}
+    .privacy-card li{margin:5px 0}
+    .notice{border:1px solid rgba(255,190,92,.18);background:rgba(255,190,92,.055);padding:14px 16px;border-radius:13px;color:#d8c29e;font-size:11px;margin-top:15px}
+    .faq{max-width:800px;margin:auto}
+    details{border-bottom:1px solid var(--line);padding:17px 3px}
+    summary{cursor:pointer;font-weight:700;font-size:14px}
+    details p{color:var(--muted);font-size:12px;margin:10px 0 0}
+    .support{border:1px solid rgba(49,151,255,.22);background:radial-gradient(ellipse at 80% 0,rgba(38,139,255,.16),transparent 55%),#0c192b;border-radius:24px;padding:34px;display:flex;justify-content:space-between;align-items:center;gap:20px}
+    .support p{color:var(--muted);font-size:13px;margin:5px 0 0}
+    footer{border-top:1px solid var(--line);padding:28px 0 38px;color:var(--muted);font-size:11px}
+    .footer{display:flex;justify-content:space-between;gap:20px;align-items:center;flex-wrap:wrap}
+    .footer-links{display:flex;gap:18px;flex-wrap:wrap}
+    .ltr{direction:ltr;unicode-bidi:embed}
+    [hidden]{display:none!important}
+    @media(max-width:800px){.hero{grid-template-columns:1fr;padding:75px 0 50px;gap:25px}.visual{min-height:340px}.grid{grid-template-columns:repeat(2,1fr)}.download-area{grid-template-columns:1fr}.steps{grid-template-columns:1fr}.navlinks{display:none}.menu-btn{display:block}.support{align-items:flex-start;flex-direction:column}}
+    @media(max-width:520px){.wrap{width:min(100% - 28px,var(--max))}header{height:70px}.hero{padding-top:57px}h1{font-size:42px}.grid,.privacy-grid{grid-template-columns:1fr}.app-card{width:88%}.floating{left:0;bottom:5px}.download-card{padding:20px}.support{padding:24px}}
+  </style>
 </head>
 <body>
+<div class="top-glow"></div>
+<header>
+  <div class="wrap nav">
+    <a class="brand" href="#" aria-label="V2GET home"><span class="logo">V</span><span>V2GET</span></a>
+    <nav class="navlinks" aria-label="Main navigation">
+      <a href="#features" data-fa="قابلیت‌ها" data-en="Features">قابلیت‌ها</a>
+      <a href="#download" data-fa="دانلود" data-en="Download">دانلود</a>
+      <a href="#install" data-fa="نصب" data-en="Installation">نصب</a>
+      <a href="#privacy" data-fa="حریم خصوصی" data-en="Privacy">حریم خصوصی</a>
+    </nav>
+    <div class="nav-actions">
+      <button class="lang" id="langToggle" type="button" aria-label="Switch language">EN</button>
+      <button class="menu-btn" id="menuBtn" type="button" aria-label="Open menu">☰</button>
+    </div>
+  </div>
+</header>
+
 <main>
-  <div class="brand"><div class="mark" aria-hidden="true">V2</div><span>برنامه‌ی اندروید</span></div>
-
-  <h1>V2GET</h1>
-  <p class="lead">یک فایل برای همه‌ی گوشی‌ها. مستقیم از گیت‌هاب دانلود می‌شود و اثر انگشتش را می‌توانید پیش از نصب بررسی کنید.</p>
-
-  <a id="get" class="get" href="https://github.com/XHTray-DB/V2GET/releases" aria-disabled="true">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0-5-5m5 5 5-5M5 20h14"/></svg>
-    <span id="get-text">در حال یافتن آخرین نسخه…</span>
-  </a>
-  <p class="meta" id="meta" role="status"></p>
-
-  <section>
-    <h2>بررسی درستی فایل</h2>
-    <div class="panel">
-      <p style="margin:0">اثر انگشت SHA-256 فایلِ بالا:</p>
-      <code class="hash" id="hash" dir="ltr">—</code>
-      <div class="row">
-        <button type="button" id="copy" disabled>کپی اثر انگشت</button>
-        <a id="src" href="https://github.com/XHTray-DB/V2GET">کد منبع برنامه</a>
+  <div class="wrap hero">
+    <div>
+      <span class="eyebrow"><i class="dot"></i><span data-fa="ابزار اتصال برای اندروید" data-en="Android connection client">ابزار اتصال برای اندروید</span></span>
+      <h1 data-fa="اتصال،<br><span class='gradient'>به انتخاب تو.</span>" data-en="Your connection.<br><span class='gradient'>Your choice.</span>">اتصال،<br><span class="gradient">به انتخاب تو.</span></h1>
+      <p class="lead" data-fa="V2GET یک کلاینت V2Ray برای اندروید است که از هسته‌های Xray و v2fly پشتیبانی می‌کند. تجربه‌ای ساده برای مدیریت اتصال، با اطلاعات شفاف و دانلود مستقیم." data-en="V2GET is a V2Ray client for Android with support for Xray and v2fly cores. A straightforward way to manage your connection, with transparent information and direct downloads.">V2GET یک کلاینت V2Ray برای اندروید است که از هسته‌های Xray و v2fly پشتیبانی می‌کند. تجربه‌ای ساده برای مدیریت اتصال، با اطلاعات شفاف و دانلود مستقیم.</p>
+      <div class="actions">
+        <a class="btn btn-primary" href="#download"><span>↓</span><span data-fa="دریافت V2GET" data-en="Get V2GET">دریافت V2GET</span></a>
+        <a class="btn btn-secondary" href="https://github.com/XHTray-DB/V2GET" target="_blank" rel="noopener"><span>⌘</span><span data-fa="مشاهده کد منبع" data-en="View source code">مشاهده کد منبع</span></a>
       </div>
-      <p class="small">بعد از دانلود، در ترموکس <code>sha256sum V2GET*.apk</code> را بزنید. اگر عدد با بالا یکی نبود، فایل را نصب نکنید.</p>
+      <div class="hero-note" data-fa="اندروید · دریافت مستقیم از GitHub · بررسی فایل پیش از نصب" data-en="Android · Direct download from GitHub · Verify the file before installation">اندروید · دریافت مستقیم از GitHub · بررسی فایل پیش از نصب</div>
+    </div>
+    <div class="visual" aria-hidden="true">
+      <div class="orb"></div>
+      <div class="app-card">
+        <div class="app-top"><span>ANDROID CLIENT</span><span class="ltr">V2GET / 5</span></div>
+        <div class="app-mark">V</div>
+        <h3>V2GET</h3>
+        <p data-fa="اتصال، به انتخاب تو." data-en="Your Connection, Your Choice.">اتصال، به انتخاب تو.</p>
+        <div class="status"><span data-fa="ساخته‌شده برای اندروید" data-en="Built for Android">ساخته‌شده برای اندروید</span><strong>● <span data-fa="V2Ray" data-en="V2Ray">V2Ray</span></strong></div>
+        <div class="bars"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      </div>
+      <div class="floating ltr">XRAY&nbsp; + &nbsp;V2FLY&nbsp; /&nbsp; ANDROID</div>
+    </div>
+  </div>
+
+  <section id="features">
+    <div class="wrap">
+      <div class="section-head"><div class="kicker" data-fa="V2GET در یک نگاه" data-en="V2GET AT A GLANCE">V2GET در یک نگاه</div><h2 data-fa="ابزار اتصال، بدون پیچیدگی اضافه" data-en="Connection tools, without the extra noise">ابزار اتصال، بدون پیچیدگی اضافه</h2><p data-fa="چیزهایی که درباره V2GET باید بدانید؛ روشن، کاربردی و بدون وعده‌های اغراق‌آمیز." data-en="What you should know about V2GET — clear, practical, and without exaggerated promises.">چیزهایی که درباره V2GET باید بدانید؛ روشن، کاربردی و بدون وعده‌های اغراق‌آمیز.</p></div>
+      <div class="grid">
+        <article class="feature"><div class="feature-icon">⌁</div><h3 data-fa="پشتیبانی از Xray" data-en="Xray support">پشتیبانی از Xray</h3><p data-fa="V2GET از هسته Xray پشتیبانی می‌کند." data-en="V2GET supports the Xray core.">V2GET از هسته Xray پشتیبانی می‌کند.</p></article>
+        <article class="feature"><div class="feature-icon">◈</div><h3 data-fa="پشتیبانی از v2fly" data-en="v2fly support">پشتیبانی از v2fly</h3><p data-fa="امکان استفاده از هسته v2fly نیز در پروژه پشتیبانی شده است." data-en="The project also supports the v2fly core.">امکان استفاده از هسته v2fly نیز در پروژه پشتیبانی شده است.</p></article>
+        <article class="feature"><div class="feature-icon">↓</div><h3 data-fa="دریافت مستقیم" data-en="Direct downloads">دریافت مستقیم</h3><p data-fa="فایل نصب از بخش انتشارهای مخزن رسمی GitHub دریافت می‌شود." data-en="The installer is delivered through the project's GitHub Releases.">فایل نصب از بخش انتشارهای مخزن رسمی GitHub دریافت می‌شود.</p></article>
+        <article class="feature"><div class="feature-icon">⌗</div><h3 data-fa="بررسی SHA-256" data-en="SHA-256 verification">بررسی SHA-256</h3><p data-fa="پیش از نصب، می‌توانید اثر انگشت فایل را با مقدار منتشرشده مقایسه کنید." data-en="Before installing, compare the file's fingerprint with the published value.">پیش از نصب، می‌توانید اثر انگشت فایل را با مقدار منتشرشده مقایسه کنید.</p></article>
+        <article class="feature"><div class="feature-icon">◎</div><h3 data-fa="اطلاعات شفاف" data-en="Clear information">اطلاعات شفاف</h3><p data-fa="اطلاعاتی که برنامه ثبت می‌کند در همین صفحه توضیح داده شده است." data-en="The information collected by the app is explained on this page.">اطلاعاتی که برنامه ثبت می‌کند در همین صفحه توضیح داده شده است.</p></article>
+        <article class="feature"><div class="feature-icon">↗</div><h3 data-fa="پروژه قابل بررسی" data-en="Inspectable project">پروژه قابل بررسی</h3><p data-fa="مخزن عمومی پروژه برای مشاهده کد و انتشارها در دسترس است." data-en="The public project repository is available for reviewing its code and releases.">مخزن عمومی پروژه برای مشاهده کد و انتشارها در دسترس است.</p></article>
+      </div>
+    </div>
+  </section>
+
+  <section id="download">
+    <div class="wrap">
+      <div class="section-head"><div class="kicker" data-fa="دریافت برنامه" data-en="GET THE APP">دریافت برنامه</div><h2 data-fa="نسخه رسمی V2GET" data-en="The official V2GET release">نسخه رسمی V2GET</h2><p data-fa="برای دریافت آخرین فایل منتشرشده، از پیوند رسمی GitHub استفاده کنید." data-en="Use the official GitHub release link to get the latest published build.">برای دریافت آخرین فایل منتشرشده، از پیوند رسمی GitHub استفاده کنید.</p></div>
+      <div class="download-area">
+        <div class="download-card primary">
+          <div class="download-title"><span class="kicker" data-fa="نسخه منتشرشده" data-en="LATEST RELEASE">نسخه منتشرشده</span><span class="version-pill" id="version">در حال بررسی…</span></div>
+          <h3 data-fa="V2GET برای اندروید" data-en="V2GET for Android">V2GET برای اندروید</h3>
+          <p data-fa="وضعیت نسخه و فایل نصب مستقیماً از GitHub دریافت می‌شود." data-en="Release information and the installer are fetched directly from GitHub.">وضعیت نسخه و فایل نصب مستقیماً از GitHub دریافت می‌شود.</p>
+          <a id="downloadBtn" class="btn btn-primary download-link" href="https://github.com/XHTray-DB/V2GET/releases" target="_blank" rel="noopener"><span>↓</span><span data-fa="مشاهده انتشارها در GitHub" data-en="View GitHub releases">مشاهده انتشارها در GitHub</span></a>
+          <div class="hash">
+            <small data-fa="اثر انگشت SHA-256 فایل APK" data-en="APK SHA-256 fingerprint">اثر انگشت SHA-256 فایل APK</small>
+            <div class="hash-row"><code id="hashValue">در حال دریافت اطلاعات…</code><button class="copy" id="copyHash" type="button" data-fa="کپی" data-en="Copy">کپی</button></div>
+            <p class="hash-help" id="hashHelp" data-fa="اگر GitHub برای فایل مقدار SHA-256 ارائه کند، اینجا نمایش داده می‌شود." data-en="If GitHub provides a SHA-256 digest for the asset, it will appear here.">اگر GitHub برای فایل مقدار SHA-256 ارائه کند، اینجا نمایش داده می‌شود.</p>
+          </div>
+        </div>
+        <div class="download-card">
+          <div class="kicker" data-fa="دانلودهای دیگر" data-en="MORE DOWNLOAD OPTIONS">دانلودهای دیگر</div>
+          <h3 data-fa="همه انتشارها و نسخه‌ها" data-en="All releases and versions">همه انتشارها و نسخه‌ها</h3>
+          <p data-fa="برای مشاهده نسخه‌های قبلی، یادداشت انتشار یا فایل‌های دیگر، صفحه انتشارهای مخزن را باز کنید." data-en="Open the repository's Releases page for older versions, release notes, and other assets.">برای مشاهده نسخه‌های قبلی، یادداشت انتشار یا فایل‌های دیگر، صفحه انتشارهای مخزن را باز کنید.</p>
+          <a class="btn btn-secondary" href="https://github.com/XHTray-DB/V2GET/releases" target="_blank" rel="noopener" data-fa="رفتن به صفحه انتشارها ↗" data-en="Open Releases ↗">رفتن به صفحه انتشارها ↗</a>
+          <div class="notice" data-fa="همیشه نام مخزن و ناشر را پیش از دانلود بررسی کنید. فایل را فقط از منبع رسمی پروژه دریافت کنید." data-en="Always check the repository and publisher before downloading. Get the installer only from the project's official source.">همیشه نام مخزن و ناشر را پیش از دانلود بررسی کنید. فایل را فقط از منبع رسمی پروژه دریافت کنید.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="install">
+    <div class="wrap">
+      <div class="section-head"><div class="kicker" data-fa="شروع کار" data-en="GETTING STARTED">شروع کار</div><h2 data-fa="نصب در چند مرحله" data-en="Install in a few steps">نصب در چند مرحله</h2><p data-fa="برای نصب فایل APK دانلودشده، این مراحل را دنبال کنید." data-en="Follow these steps to install the downloaded APK.">برای نصب فایل APK دانلودشده، این مراحل را دنبال کنید.</p></div>
+      <div class="steps">
+        <article class="step"><div class="step-num">STEP / 01</div><h3 data-fa="دریافت فایل" data-en="Download the file">دریافت فایل</h3><p data-fa="فایل APK را از صفحه انتشارهای رسمی V2GET دریافت کنید." data-en="Download the APK from the official V2GET Releases page.">فایل APK را از صفحه انتشارهای رسمی V2GET دریافت کنید.</p></article>
+        <article class="step"><div class="step-num">STEP / 02</div><h3 data-fa="بررسی فایل" data-en="Verify the file">بررسی فایل</h3><p data-fa="در صورت انتشار SHA-256، اثر انگشت فایل را پیش از نصب با مقدار اعلام‌شده مقایسه کنید." data-en="If a SHA-256 digest is published, compare the file's fingerprint before installing.">در صورت انتشار SHA-256، اثر انگشت فایل را پیش از نصب با مقدار اعلام‌شده مقایسه کنید.</p></article>
+        <article class="step"><div class="step-num">STEP / 03</div><h3 data-fa="نصب برنامه" data-en="Install the app">نصب برنامه</h3><p data-fa="فایل دانلودشده را باز کنید و مراحل نصب اندروید را دنبال کنید. ممکن است لازم باشد اجازه نصب برای همان منبع را فعال کنید." data-en="Open the downloaded file and follow Android's installation prompts. You may need to allow installs from that source.">فایل دانلودشده را باز کنید و مراحل نصب اندروید را دنبال کنید. ممکن است لازم باشد اجازه نصب برای همان منبع را فعال کنید.</p></article>
+      </div>
+    </div>
+  </section>
+
+  <section id="privacy">
+    <div class="wrap">
+      <div class="section-head"><div class="kicker" data-fa="شفافیت و حریم خصوصی" data-en="TRANSPARENCY & PRIVACY">شفافیت و حریم خصوصی</div><h2 data-fa="چه اطلاعاتی ثبت می‌شود؟" data-en="What information is collected?">چه اطلاعاتی ثبت می‌شود؟</h2><p data-fa="اطلاعات زیر مطابق توضیحات فعلی پروژه نمایش داده شده‌اند. مالک پروژه باید این بخش را با رفتار واقعی نسخه منتشرشده هماهنگ نگه دارد." data-en="The following reflects the project's current disclosure. The project owner should keep this section aligned with the actual behavior of each release.">اطلاعات زیر مطابق توضیحات فعلی پروژه نمایش داده شده‌اند. مالک پروژه باید این بخش را با رفتار واقعی نسخه منتشرشده هماهنگ نگه دارد.</p></div>
+      <div class="privacy-grid">
+        <article class="privacy-card"><h3 data-fa="استفاده بدون حساب" data-en="Guest use">استفاده بدون حساب</h3><ul><li data-fa="یک شناسه تصادفی" data-en="A random identifier">یک شناسه تصادفی</li><li data-fa="مدل گوشی" data-en="Device model">مدل گوشی</li><li data-fa="نشانی IP، فقط یک بار در اولین استفاده" data-en="IP address, once during first use">نشانی IP، فقط یک بار در اولین استفاده</li></ul></article>
+        <article class="privacy-card"><h3 data-fa="استفاده با حساب" data-en="Account use">استفاده با حساب</h3><ul><li data-fa="نام کاربری" data-en="Username">نام کاربری</li><li data-fa="مدل گوشی" data-en="Device model">مدل گوشی</li><li data-fa="آخرین نشانی IP ورود" data-en="Last login IP address">آخرین نشانی IP ورود</li></ul></article>
+        <article class="privacy-card"><h3 data-fa="مصرف و سهمیه" data-en="Usage and quota">مصرف و سهمیه</h3><p data-fa="مقدار حجم مصرفی برای محاسبه سهمیه ثبت می‌شود." data-en="Data usage is recorded to calculate the account's quota.">مقدار حجم مصرفی برای محاسبه سهمیه ثبت می‌شود.</p></article>
+        <article class="privacy-card"><h3 data-fa="تبلیغ کاربران مهمان" data-en="Guest advertisements">تبلیغ کاربران مهمان</h3><p data-fa="طبق توضیحات فعلی، کاربران مهمان برای دریافت حجم، یک تبلیغ کوتاه از شبکه A-ADS مشاهده می‌کنند." data-en="According to the current disclosure, guest users view a short advertisement from the A-ADS network to receive data quota.">طبق توضیحات فعلی، کاربران مهمان برای دریافت حجم، یک تبلیغ کوتاه از شبکه A-ADS مشاهده می‌کنند.</p></article>
+      </div>
+      <div class="notice" data-fa="این توضیحات جایگزین سیاست‌نامه حقوقی حریم خصوصی نیست. پیش از انتشار نهایی، مطمئن شوید همه موارد با کد و رفتار واقعی برنامه، سرور و سرویس‌های ثالث مطابقت دارند." data-en="This disclosure is not a substitute for a formal privacy policy. Before publishing, verify that every item matches the actual app, server, and third-party service behavior.">این توضیحات جایگزین سیاست‌نامه حقوقی حریم خصوصی نیست. پیش از انتشار نهایی، مطمئن شوید همه موارد با کد و رفتار واقعی برنامه، سرور و سرویس‌های ثالث مطابقت دارند.</div>
+    </div>
+  </section>
+
+  <section id="faq">
+    <div class="wrap">
+      <div class="section-head"><div class="kicker" data-fa="پرسش‌های متداول" data-en="FAQ">پرسش‌های متداول</div><h2 data-fa="پاسخ به چند سؤال رایج" data-en="A few common questions">پاسخ به چند سؤال رایج</h2></div>
+      <div class="faq">
+        <details><summary data-fa="V2GET برای چه دستگاهی است؟" data-en="Which devices is V2GET for?">V2GET برای چه دستگاهی است؟</summary><p data-fa="V2GET یک برنامه اندرویدی است." data-en="V2GET is an Android application.">V2GET یک برنامه اندرویدی است.</p></details>
+        <details><summary data-fa="V2GET از چه هسته‌هایی پشتیبانی می‌کند؟" data-en="Which cores does V2GET support?">V2GET از چه هسته‌هایی پشتیبانی می‌کند؟</summary><p data-fa="مخزن پروژه پشتیبانی از هسته‌های Xray و v2fly را اعلام کرده است." data-en="The project repository states support for the Xray and v2fly cores.">مخزن پروژه پشتیبانی از هسته‌های Xray و v2fly را اعلام کرده است.</p></details>
+        <details><summary data-fa="از کجا نسخه رسمی را دریافت کنم؟" data-en="Where can I get the official release?">از کجا نسخه رسمی را دریافت کنم؟</summary><p data-fa="از صفحه Releases مخزن رسمی GitHub استفاده کنید." data-en="Use the Releases page of the official GitHub repository.">از صفحه Releases مخزن رسمی GitHub استفاده کنید.</p></details>
+        <details><summary data-fa="چطور از درستی فایل مطمئن شوم؟" data-en="How can I verify the file?">چطور از درستی فایل مطمئن شوم؟</summary><p data-fa="اثر انگشت SHA-256 فایل را با مقدار منتشرشده مقایسه کنید. اگر مقداری منتشر نشده، این صفحه نمی‌تواند درستی فایل را تأیید کند." data-en="Compare the APK's SHA-256 fingerprint with the published digest. If no digest is published, this page cannot verify the file's integrity.">اثر انگشت SHA-256 فایل را با مقدار منتشرشده مقایسه کنید. اگر مقداری منتشر نشده، این صفحه نمی‌تواند درستی فایل را تأیید کند.</p></details>
+      </div>
     </div>
   </section>
 
   <section>
-    <h2>نصب</h2>
-    <div class="panel">
-      <ol class="steps">
-        <li><span>فایل را دانلود کنید.</span></li>
-        <li><span>اگر اندروید پرسید، به مرورگر اجازه‌ی «نصب برنامه‌های ناشناس» بدهید. این برای هر برنامه‌ای که از فروشگاه نیست پرسیده می‌شود.</span></li>
-        <li><span>فایل دانلودشده را باز کنید و «نصب» را بزنید.</span></li>
-      </ol>
+    <div class="wrap support">
+      <div><div class="kicker" data-fa="نیاز به راهنمایی داری؟" data-en="NEED A HAND?">نیاز به راهنمایی داری؟</div><h2 data-fa="با توسعه‌دهنده در ارتباط باش." data-en="Get in touch with the developer.">با توسعه‌دهنده در ارتباط باش.</h2><p data-fa="برای گزارش مشکل یا پرسیدن سؤال، از راه ارتباطی رسمی استفاده کن." data-en="For questions or issue reports, use the project's support contact.">برای گزارش مشکل یا پرسیدن سؤال، از راه ارتباطی رسمی استفاده کن.</p></div>
+      <a class="btn btn-primary" href="https://t.me/axis_developer" target="_blank" rel="noopener"><span data-fa="ارتباط در تلگرام" data-en="Contact on Telegram">ارتباط در تلگرام</span> ↗</a>
     </div>
   </section>
-
-  <section>
-    <h2>چه اطلاعاتی ثبت می‌شود</h2>
-    <div class="panel">
-      <ul class="plain">
-        <li>برای مهمان: یک شناسه‌ی تصادفی، مدل گوشی و IP، فقط یک بار در اولین استفاده.</li>
-        <li>برای کاربر با حساب: نام کاربری، مدل گوشی و آخرین IP ورود.</li>
-        <li>مقدار حجم مصرفی برای محاسبه‌ی سهمیه.</li>
-        <li>مهمان‌ها برای دریافت حجم، یک تبلیغ کوتاه از شبکه‌ی A-ADS می‌بینند.</li>
-      </ul>
-      <p class="small">متن بالا را مالک سایت باید با رفتار واقعی برنامه یکی نگه دارد؛ کد برنامه در لینک «کد منبع» قابل بررسی است.</p>
-    </div>
-  </section>
-
-  <footer>
-    <div>همه‌ی نسخه‌ها: <a href="https://github.com/XHTray-DB/V2GET/releases">صفحه‌ی انتشارها در گیت‌هاب</a></div>
-    <div>پشتیبانی: <a href="https://t.me/axis_developer">@axis_developer</a></div>
-  </footer>
 </main>
 
+<footer>
+  <div class="wrap footer">
+    <div><strong class="ltr">V2GET</strong><div data-fa="Your Connection, Your Choice." data-en="Your Connection, Your Choice.">Your Connection, Your Choice.</div></div>
+    <div class="footer-links"><a href="https://github.com/XHTray-DB/V2GET" target="_blank" rel="noopener">GitHub</a><a href="https://github.com/XHTray-DB/V2GET/releases" target="_blank" rel="noopener">Releases</a><a href="https://t.me/axis_developer" target="_blank" rel="noopener">Support</a></div>
+    <div>© <span id="year"></span> V2GET</div>
+  </div>
+</footer>
+
 <script>
-(function () {
-  var REPO = "XHTray-DB/V2GET";
-  var $ = function (id) { return document.getElementById(id); };
-  var fa = function (n, opt) { return Number(n).toLocaleString("fa-IR", opt); };
-  var mb = function (bytes) { return fa(bytes / 1048576, { maximumFractionDigits: 1 }) + " مگابایت"; };
-
-  // One universal APK works on every phone; its file name is V2GET_<version>_universal.apk.
-  function isUniversal(a) {
-    return /\.apk$/i.test(a.name) && a.name.toLowerCase().indexOf("fdroid") < 0 && /_universal\.apk$/i.test(a.name);
-  }
-
-  function fail() {
-    var g = $("get");
-    $("get-text").textContent = "رفتن به صفحه‌ی دانلود در گیت‌هاب";
-    g.setAttribute("aria-disabled", "false");
-    g.href = "https://github.com/" + REPO + "/releases";
-    $("meta").textContent = "آخرین نسخه به‌صورت خودکار خوانده نشد؛ از صفحه‌ی گیت‌هاب بگیرید.";
-    $("meta").className = "meta err";
-  }
-
-  function show(rel) {
-    var apks = (rel.assets || []).filter(isUniversal);
-    if (!apks.length) return fail();
-
-    var main = apks[0];
-    var g = $("get");
-    g.href = main.browser_download_url;
-    g.setAttribute("aria-disabled", "false");
-    $("get-text").textContent = "دانلود V2GET";
-    var version = (rel.tag_name || "").replace(/^v/i, "");
-    var date = rel.published_at ? new Date(rel.published_at).toLocaleDateString("fa-IR") : "";
-    $("meta").textContent = "نسخه " + (version.replace(/[^0-9.]/g, "") || "?").replace(/\d/g, function (d) { return "۰۱۲۳۴۵۶۷۸۹".charAt(d); }) + " | " + mb(main.size) + (date ? " | " + date : "");
-
-    var digest = (main.digest || "").replace(/^sha256:/, "");
-    if (digest) {
-      $("hash").textContent = digest;
-      $("copy").disabled = false;
-      $("copy").onclick = function () {
-        var done = function () { $("copy").textContent = "کپی شد"; setTimeout(function () { $("copy").textContent = "کپی اثر انگشت"; }, 1800); };
-        if (navigator.clipboard) navigator.clipboard.writeText(digest).then(done);
-      };
-    } else {
-      $("hash").textContent = "برای این فایل در گیت‌هاب ثبت نشده";
-    }
-
-  }
-
-  function get(url) {
-    return fetch(url, { headers: { Accept: "application/vnd.github+json" } }).then(function (r) {
-      if (!r.ok) throw new Error(r.status);
-      return r.json();
+  const $ = (s) => document.querySelector(s);
+  let language = "fa";
+  function setLanguage(next) {
+    language = next;
+    const en = next === "en";
+    document.documentElement.lang = next;
+    document.documentElement.dir = en ? "ltr" : "rtl";
+    document.body.classList.toggle("en", en);
+    document.querySelectorAll("[data-fa][data-en]").forEach(el => {
+      el.innerHTML = el.dataset[next];
     });
+    $("#langToggle").textContent = en ? "FA" : "EN";
   }
-  // The latest full release; when none is marked as such, the newest of all.
-  get("https://api.github.com/repos/" + REPO + "/releases/latest")
-    .catch(function () { return get("https://api.github.com/repos/" + REPO + "/releases?per_page=1").then(function (l) { return l[0]; }); })
-    .then(function (rel) { if (rel) show(rel); else fail(); })
-    .catch(fail);
-})();
+  $("#langToggle").addEventListener("click", () => setLanguage(language === "fa" ? "en" : "fa"));
+  $("#menuBtn").addEventListener("click", () => {
+    const nav = document.querySelector(".navlinks");
+    const open = nav.style.display === "flex";
+    nav.style.cssText = open ? "" : "display:flex;position:absolute;top:69px;left:14px;right:14px;padding:18px;background:#0d1728;border:1px solid rgba(151,183,225,.13);border-radius:14px;flex-direction:column;gap:12px";
+  });
+  $("#year").textContent = new Date().getFullYear();
+
+  async function loadRelease() {
+    const version = $("#version"), button = $("#downloadBtn"), hash = $("#hashValue"), help = $("#hashHelp");
+    try {
+      const response = await fetch("https://api.github.com/repos/XHTray-DB/V2GET/releases?per_page=10", {
+        headers: { "Accept": "application/vnd.github+json" }
+      });
+      if (!response.ok) throw new Error("GitHub API unavailable");
+      const releases = await response.json();
+      // One universal APK serves every phone; the F-Droid flavor is not offered here.
+    const isUniversal = a => /_universal\.apk$/i.test(a.name) && !a.name.toLowerCase().includes("fdroid");
+    const release = releases.find(r => !r.draft && (r.assets || []).some(isUniversal));
+      if (!release) throw new Error("No universal APK found");
+      const asset = release.assets.find(isUniversal);
+      version.textContent = release.tag_name || release.name || "Release";
+      button.href = asset.browser_download_url;
+      button.innerHTML = language === "fa" ? "↓ دریافت فایل APK" : "↓ Download APK";
+      hash.textContent = asset.digest && asset.digest.startsWith("sha256:") ? asset.digest.slice(7) : (language === "fa" ? "برای این فایل منتشر نشده" : "Not published for this asset");
+      help.textContent = asset.digest
+        ? (language === "fa" ? "مقدار SHA-256 از اطلاعات انتشار GitHub دریافت شده است." : "SHA-256 was provided by the GitHub release metadata.")
+        : (language === "fa" ? "GitHub برای این فایل digest ارائه نکرده است؛ برای تأیید، مقدار SHA-256 را از منبع رسمی انتشار بررسی کنید." : "GitHub did not provide a digest for this asset. Check the official release for a published SHA-256 value.");
+      if (release.prerelease) version.textContent += language === "fa" ? " · پیش‌انتشار" : " · Pre-release";
+    } catch (error) {
+      version.textContent = language === "fa" ? "اطلاعات در دسترس نیست" : "Unavailable";
+      hash.textContent = "—";
+      help.textContent = language === "fa" ? "دریافت خودکار اطلاعات ممکن نشد. از صفحه رسمی انتشارها استفاده کنید." : "Automatic release lookup failed. Use the official Releases page.";
+    }
+  }
+  $("#copyHash").addEventListener("click", async () => {
+    const value = $("#hashValue").textContent.trim();
+    if (!value || value === "—" || value.includes("منتشر نشده") || value.includes("Not published")) return;
+    try {
+      await navigator.clipboard.writeText(value);
+      $("#copyHash").textContent = language === "fa" ? "کپی شد" : "Copied";
+      setTimeout(() => $("#copyHash").textContent = language === "fa" ? "کپی" : "Copy", 1600);
+    } catch {}
+  });
+  loadRelease();
 </script>
 </body>
 </html>

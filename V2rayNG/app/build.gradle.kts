@@ -186,6 +186,8 @@ dependencies {
     // AndroidX Core Libraries
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
+    // The ad page of a guest is loaded through the tunnel (WebView proxy override).
+    implementation("androidx.webkit:webkit:1.12.1")
 
     // Compose Libraries
     implementation(platform(libs.androidx.compose.bom))

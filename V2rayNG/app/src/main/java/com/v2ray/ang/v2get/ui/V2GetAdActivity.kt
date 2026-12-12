@@ -16,6 +16,13 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.ProxyConfig
+import androidx.webkit.ProxyController
+import androidx.webkit.WebViewFeature
+import com.v2ray.ang.handler.SettingsManager
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.util.concurrent.Executor
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -44,10 +51,11 @@ class V2GetAdActivity : BaseComponentActivity() {
     private var tunnel = false
     private var completed = false
     private var waited = 0
+    private var proxied = false
 
     companion object {
         const val EXTRA_TUNNEL = "v2get_ad_tunnel"
-        private const val LOAD_TIMEOUT_S = 30
+        private const val LOAD_TIMEOUT_S = 45
 
         /** True while the ad screen is open: the main screen does not start a second one. */
         @Volatile var showing: Boolean = false
@@ -139,8 +147,37 @@ class V2GetAdActivity : BaseComponentActivity() {
         }
         setContentView(root)
         render()
-        web.loadUrl("$base/ad")
+        loadThroughTunnel("$base/ad")
         handler.postDelayed(tick, 1_000L)
+    }
+
+    /**
+     * The app itself stays out of the VPN, so the ad page would leave by the phone's own network (where the ad host may
+     * be blocked, and with the real IP). When the tunnel is up, the page is loaded through its local SOCKS port instead:
+     * the ad then comes from the tunnel's exit.
+     */
+    private fun loadThroughTunnel(url: String) {
+        Thread {
+            val port = SettingsManager.getSocksPort()
+            val up = try {
+                Socket().use { it.connect(InetSocketAddress("127.0.0.1", port), 400) }
+                true
+            } catch (_: Exception) {
+                false
+            }
+            runOnUiThread {
+                if (isDestroyed || isFinishing) return@runOnUiThread
+                if (up && WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+                    val config = ProxyConfig.Builder().addProxyRule("socks5://127.0.0.1:$port").build()
+                    ProxyController.getInstance().setProxyOverride(
+                        config, Executor { it.run() },
+                        Runnable { proxied = true; web.loadUrl(url) },
+                    )
+                } else {
+                    web.loadUrl(url)
+                }
+            }
+        }.start()
     }
 
     private fun render() {
@@ -207,6 +244,10 @@ class V2GetAdActivity : BaseComponentActivity() {
     override fun onDestroy() {
         showing = false
         handler.removeCallbacksAndMessages(null)
+        // The proxy applies to every WebView of the app: it is taken off when the ad screen goes.
+        if (proxied && WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+            ProxyController.getInstance().clearProxyOverride(Executor { it.run() }, Runnable { })
+        }
         if (::web.isInitialized) web.destroy()
         super.onDestroy()
     }

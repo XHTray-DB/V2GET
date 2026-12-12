@@ -205,19 +205,32 @@ class V2GetMainActivity : HelperBaseComponentActivity() {
             viewModel.noticeShown()
         }
         if (quotaDialog) {
+            val adOffered = com.v2ray.ang.v2get.V2GetGuest.adAvailable()
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 AlertDialog(
                     onDismissRequest = { quotaDialog = false },
                     title = { Text("حجم رایگان تمام شد") },
                     text = {
                         Text(
-                            "حجم یک‌گیگابایتی رایگان شما به پایان رسید.\n\n" +
-                                "برای خرید اکانت پولی (بدون محدودیت) به آیدی تلگرام @axis_developer پیام بدهید، " +
-                                "یا صبر کنید تا حجم رایگان شما دوباره شارژ شود."
+                            if (adOffered) {
+                                "حجم رایگان شما به پایان رسید.\n\n" +
+                                    "با دیدن یک تبلیغ کوتاه حجم جدید می‌گیرید. بعد از آن دوباره وصل شوید."
+                            } else {
+                                "حجم رایگان شما به پایان رسید.\n\n" +
+                                    "برای خرید اکانت پولی (بدون محدودیت) به آیدی تلگرام @axis_developer پیام بدهید، " +
+                                    "یا بعداً دوباره امتحان کنید."
+                            }
                         )
                     },
                     confirmButton = {
-                        TextButton(onClick = { quotaDialog = false; openSupport(context) }) { Text("خرید اکانت از تلگرام") }
+                        if (adOffered) {
+                            TextButton(onClick = {
+                                quotaDialog = false
+                                startActivity(Intent(this@V2GetMainActivity, V2GetAdActivity::class.java))
+                            }) { Text("تماشای تبلیغ و دریافت حجم") }
+                        } else {
+                            TextButton(onClick = { quotaDialog = false; openSupport(context) }) { Text("خرید اکانت از تلگرام") }
+                        }
                     },
                     dismissButton = { TextButton(onClick = { quotaDialog = false }) { Text("صبر می‌کنم") } },
                 )

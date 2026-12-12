@@ -186,7 +186,12 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
                 if (session != null && session.token.isEmpty() && !com.v2ray.ang.v2get.V2GetGuest.inAdPhase() &&
                     V2GetQuota.blockReason(session) == V2GetQuota.Block.QUOTA_EXHAUSTED
                 ) {
-                    _uiState.update { it.copy(notice = V2GetNotice.QuotaExhausted, guestLimitHit = true) }
+                    // A guest with nothing left who is not connected is not stopped or told off: the ad that gives more
+                    // comes when the person connects. Used up during a connection, the tunnel ends and the notice shows.
+                    val running = _uiState.value.connection != V2GetConnection.Disconnected
+                    if (running || !com.v2ray.ang.v2get.V2GetGuest.adAvailable()) {
+                        _uiState.update { it.copy(notice = V2GetNotice.QuotaExhausted, guestLimitHit = true) }
+                    }
                 }
                 delay(1_000L)
             }

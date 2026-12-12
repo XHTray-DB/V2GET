@@ -52,6 +52,9 @@ class V2GetAdActivity : AppCompatActivity() {
     private var completed = false
     private var waited = 0
     private var proxied = false
+    private var total = 1
+    private var index = 1
+    private var adUrl = ""
 
     companion object {
         const val EXTRA_TUNNEL = "v2get_ad_tunnel"
@@ -67,6 +70,17 @@ class V2GetAdActivity : AppCompatActivity() {
             if (!loaded && !failed && ++waited >= LOAD_TIMEOUT_S) failed = true
             render()
             if (tunnel && loaded && left <= 0 && !failed) {
+                if (index < total) {
+                    // The next ad of the same connection.
+                    index++
+                    left = V2GetGuest.adSeconds()
+                    loaded = false
+                    waited = 0
+                    render()
+                    web.loadUrl("$adUrl?n=$index")
+                    handler.postDelayed(this, 1_000L)
+                    return
+                }
                 finishWithGrant()
                 return
             }
@@ -89,6 +103,7 @@ class V2GetAdActivity : AppCompatActivity() {
             if (!tunnel || failed) { setResult(RESULT_CANCELED); finish() }
         }
         left = V2GetGuest.adSeconds()
+        total = V2GetGuest.adsPerConnection()
         val dp = resources.displayMetrics.density
         val pad = (16 * dp).toInt()
         val base = BuildConfig.V2GET_API_URL.trim().trimEnd('/')
@@ -129,7 +144,7 @@ class V2GetAdActivity : AppCompatActivity() {
             }
         }
         button = Button(this).apply {
-            text = "دریافت حجم"
+            text = "فعال‌سازی اتصال"
             isEnabled = false
             visibility = if (tunnel) View.GONE else View.VISIBLE
             setOnClickListener { claim() }
@@ -147,7 +162,8 @@ class V2GetAdActivity : AppCompatActivity() {
         }
         setContentView(root)
         render()
-        loadThroughTunnel("$base/ad")
+        adUrl = "$base/ad"
+        loadThroughTunnel(adUrl)
         handler.postDelayed(tick, 1_000L)
     }
 
@@ -192,13 +208,13 @@ class V2GetAdActivity : AppCompatActivity() {
             left > 0 -> {
                 status.text = when {
                     !loaded -> "در حال بارگذاری تبلیغ…"
-                    tunnel -> "تبلیغ را تا $left ثانیه‌ی دیگر ببینید و از این صفحه خارج نشوید؛ بعد از آن حجم شما اضافه می‌شود و اتصال قطع می‌شود، سپس دوباره وصل شوید."
+                    tunnel -> "تبلیغ $index از $total؛ تا $left ثانیه‌ی دیگر ببینید و از این صفحه خارج نشوید. بعد از دیدن همه‌ی تبلیغ‌ها، اتصال شما تا ${V2GetGuest.sessionMinutes()} دقیقه فعال می‌ماند."
                     else -> "تبلیغ را تا $left ثانیه‌ی دیگر ببینید"
                 }
                 button.isEnabled = false
             }
             else -> {
-                status.text = "تمام شد. برای دریافت حجم دکمه را بزنید."
+                status.text = "تمام شد. برای فعال‌سازی اتصال دکمه را بزنید."
                 button.isEnabled = true
             }
         }
@@ -207,8 +223,8 @@ class V2GetAdActivity : AppCompatActivity() {
     private fun claim() {
         if (left > 0 || failed || completed || !V2GetGuest.adAvailable()) return
         completed = true
-        V2GetGuest.grant(V2GetGuest.limitBytes())
-        Toast.makeText(this, "حجم به حساب شما اضافه شد", Toast.LENGTH_LONG).show()
+        V2GetGuest.grantSession()
+        Toast.makeText(this, "اتصال شما فعال شد", Toast.LENGTH_LONG).show()
         setResult(RESULT_OK)
         finish()
     }
@@ -217,7 +233,7 @@ class V2GetAdActivity : AppCompatActivity() {
     private fun finishWithGrant() {
         if (completed || !V2GetGuest.adAvailable()) return
         completed = true
-        V2GetGuest.grant(V2GetGuest.limitBytes())
+        V2GetGuest.grantSession()
         setResult(RESULT_OK)
         finish()
     }

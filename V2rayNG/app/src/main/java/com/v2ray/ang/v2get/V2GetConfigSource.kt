@@ -246,6 +246,7 @@ object V2GetConfigSource {
     private fun download(
         configUrl: String = CONFIG_URL,
         apiUrl: String = API_URL,
+        timeoutMs: Int = 12_000,
         accept: (String) -> Boolean = { extractLinks(it).isNotEmpty() || isEmptied(it) },
     ): String {
         val stamp = System.currentTimeMillis()
@@ -254,14 +255,22 @@ object V2GetConfigSource {
         val username = SettingsManager.getSocksUsername()
         val password = SettingsManager.getSocksPassword()
         val sources = listOf(
-            UrlContentRequest("$configUrl?t=$stamp", timeout = 12_000, requestHeaders = headers),
-            UrlContentRequest("$configUrl?t=$stamp", timeout = 12_000, httpPort = port, proxyUsername = username, proxyPassword = password, requestHeaders = headers),
-            UrlContentRequest(apiUrl, timeout = 12_000, requestHeaders = """{"Accept":"application/vnd.github.raw+json","Cache-Control":"no-cache"}"""),
-            UrlContentRequest(apiUrl, timeout = 12_000, httpPort = port, proxyUsername = username, proxyPassword = password, requestHeaders = """{"Accept":"application/vnd.github.raw+json","Cache-Control":"no-cache"}"""),
+            UrlContentRequest("$configUrl?t=$stamp", timeout = timeoutMs, requestHeaders = headers),
+            UrlContentRequest("$configUrl?t=$stamp", timeout = timeoutMs, httpPort = port, proxyUsername = username, proxyPassword = password, requestHeaders = headers),
+            UrlContentRequest(apiUrl, timeout = timeoutMs, requestHeaders = """{"Accept":"application/vnd.github.raw+json","Cache-Control":"no-cache"}"""),
+            UrlContentRequest(apiUrl, timeout = timeoutMs, httpPort = port, proxyUsername = username, proxyPassword = password, requestHeaders = """{"Accept":"application/vnd.github.raw+json","Cache-Control":"no-cache"}"""),
         )
         // Every source's own failure is kept, so the message tells what each one did, not only the last.
         val failures = mutableListOf<String>()
+        // The sources through the tunnel are tried only when a tunnel is up: with none, each would wait out its timeout for nothing.
+        val tunnelUp = port > 0 && try {
+            java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", port), 200) }
+            true
+        } catch (_: Exception) {
+            false
+        }
         sources.forEachIndexed { index, request ->
+            if ((index == 1 || index == 3) && !tunnelUp) return@forEachIndexed
             val way = when (index) {
                 0 -> "raw"
                 1 -> "raw via tunnel"
@@ -319,8 +328,11 @@ object V2GetConfigSource {
     fun aetherLinks(): List<String> = aetherUris()
 
     private fun aetherUris(): List<String> {
+        // Links kept from an earlier download are used at once when the network does not answer within a few seconds,
+        // so a blocked network no longer holds a connection at the first percent for the length of every timeout.
+        val kept = aetherLinks(MmkvManager.decodeSettingsString(KEY_CACHE_AETHER).orEmpty())
         return try {
-            aetherLinks(download(AETHER_URL, AETHER_API_URL) { aetherLinks(it).isNotEmpty() || isEmptied(it) }).also {
+            aetherLinks(download(AETHER_URL, AETHER_API_URL, if (kept.isNotEmpty()) 4_000 else 12_000) { aetherLinks(it).isNotEmpty() || isEmptied(it) }).also {
                 MmkvManager.encodeSettings(KEY_CACHE_AETHER, it.joinToString("\n"))
                 MmkvManager.encodeSettings(KEY_AETHER_LOADED_AT, System.currentTimeMillis().toString())
             }

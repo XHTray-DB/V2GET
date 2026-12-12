@@ -182,16 +182,11 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
                 // read every second with the speed, not only when the panel answered.
                 val (live, session) = withContext(Dispatchers.IO) { V2GetTraffic.live() to V2GetSession.loadLive() }
                 _uiState.update { it.copy(live = live, session = session) }
-                // A guest reaching the daily limit: the connection is ended.
-                if (session != null && session.token.isEmpty() && !com.v2ray.ang.v2get.V2GetGuest.inAdPhase() &&
-                    V2GetQuota.blockReason(session) == V2GetQuota.Block.QUOTA_EXHAUSTED
+                // A guest whose time (two hours by default) is over while connected: the connection is ended.
+                if (session != null && session.token.isEmpty() && _uiState.value.connection == V2GetConnection.Connected &&
+                    !com.v2ray.ang.v2get.V2GetGuest.inAdPhase() && !com.v2ray.ang.v2get.V2GetGuest.sessionActive()
                 ) {
-                    // A guest with nothing left who is not connected is not stopped or told off: the ad that gives more
-                    // comes when the person connects. Used up during a connection, the tunnel ends and the notice shows.
-                    val running = _uiState.value.connection != V2GetConnection.Disconnected
-                    if (running || !com.v2ray.ang.v2get.V2GetGuest.adAvailable()) {
-                        _uiState.update { it.copy(notice = V2GetNotice.QuotaExhausted, guestLimitHit = true) }
-                    }
+                    _uiState.update { it.copy(notice = V2GetNotice.QuotaExhausted, guestLimitHit = true) }
                 }
                 delay(1_000L)
             }
@@ -295,13 +290,13 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
     fun beginStart(): Boolean {
         val session = V2GetSession.loadLive()
         _uiState.update { it.copy(session = session) }
+        // A guest connects after its ads: with no time left the tunnel comes up first and the ads follow (see the main screen).
+        if (session != null && session.token.isEmpty()) {
+            com.v2ray.ang.v2get.V2GetGuest.ensureFreeSession()
+            if (com.v2ray.ang.v2get.V2GetGuest.needsAd()) com.v2ray.ang.v2get.V2GetGuest.beginAdPhase()
+        }
         val notice = when (session?.let { V2GetQuota.blockReason(it) }) {
-            // A guest with nothing left may connect when an ad can give more: the ad comes once the tunnel is up.
-            V2GetQuota.Block.QUOTA_EXHAUSTED ->
-                if (session?.token.isNullOrEmpty() && com.v2ray.ang.v2get.V2GetGuest.adAvailable()) {
-                    com.v2ray.ang.v2get.V2GetGuest.beginAdPhase()
-                    null
-                } else V2GetNotice.QuotaExhausted
+            V2GetQuota.Block.QUOTA_EXHAUSTED -> V2GetNotice.QuotaExhausted
             V2GetQuota.Block.EXPIRED -> V2GetNotice.Expired
             else -> null
         }

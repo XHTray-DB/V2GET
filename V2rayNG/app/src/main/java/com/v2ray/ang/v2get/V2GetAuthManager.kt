@@ -211,7 +211,8 @@ object V2GetAuthManager {
                         V2GetGuest.setAd(
                             enabled = ad.get("enabled")?.takeIf { it.isJsonPrimitive }?.asBoolean == true,
                             seconds = ad.get("seconds")?.takeIf { it.isJsonPrimitive }?.asInt ?: 15,
-                            maxPerDay = ad.get("resets")?.takeIf { it.isJsonPrimitive }?.asInt ?: 0,
+                            ads = ad.get("ads")?.takeIf { it.isJsonPrimitive }?.asInt ?: 2,
+                            minutes = ad.get("minutes")?.takeIf { it.isJsonPrimitive }?.asInt ?: 120,
                         )
                     }
                     if (root.get("registered")?.takeIf { it.isJsonPrimitive }?.asBoolean == true) V2GetGuest.markRegistered()

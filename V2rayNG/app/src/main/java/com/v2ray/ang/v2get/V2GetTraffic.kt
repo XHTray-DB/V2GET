@@ -110,6 +110,10 @@ object V2GetTraffic {
         writeLive(Live(totalUp.addAndGet(dUp), totalDown.addAndGet(dDown), (dUp / seconds).toLong(), (dDown / seconds).toLong()))
         if (guestMode) {
             V2GetGuest.addUsage(dUp + dDown)
+            // The connection of a guest lasts as long as its ads paid for; then the tunnel ends, wherever the app is.
+            if (!V2GetGuest.sessionActive() && !V2GetGuest.inAdPhase()) {
+                runCatching { com.v2ray.ang.core.LauncherManager.stopService(com.v2ray.ang.AngApplication.application) }
+            }
             return
         }
         // Counted here, in the app, and shown at once: the screens do not wait for the panel to answer.
@@ -121,6 +125,7 @@ object V2GetTraffic {
     fun finish() {
         if (guestMode) {
             guestMode = false
+            V2GetGuest.endSession()
             writeLive(Live())
             return
         }

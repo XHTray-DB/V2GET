@@ -100,7 +100,7 @@ class V2GetMainActivity : HelperBaseComponentActivity() {
             com.v2ray.ang.v2get.V2GetGuest.endAdPhase()
             if (it.resultCode == RESULT_OK) {
                 // The ad was watched: the volume the panel set is already added, and the tunnel simply goes on.
-                toast("حجم شما اضافه شد")
+                toast("اتصال شما فعال شد")
             } else {
                 // The ad was left before the end: nothing is given, and the tunnel ends.
                 cancelConnection()

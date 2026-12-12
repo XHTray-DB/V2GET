@@ -75,22 +75,12 @@ object V2GetGuest {
 
     fun leave() = MmkvManager.encodeSettings(KEY_ENABLED, false)
 
-    private const val KEY_GRANTED = "V2GET_GUEST_GRANTED"
     private const val KEY_PHASE = "V2GET_GUEST_AD_PHASE"
 
-    /** The panel set 0: guests have no limit and never need an ad. */
+    /** The panel set 0 as the old daily limit: kept only so that the figure the panel still sends can be read. */
     fun unlimited(): Boolean = limitBytes() == 0L
 
     private fun used(): Long = MmkvManager.decodeSettingsLong(KEY_USED, 0L)
-
-    private fun granted(): Long = MmkvManager.decodeSettingsLong(KEY_GRANTED, 0L)
-
-    /** What this guest may still use. It does not come back with the day: only an ad adds to it. */
-    @Synchronized
-    fun remainingBytes(): Long = if (unlimited()) Long.MAX_VALUE else (granted() - used()).coerceAtLeast(0L)
-
-    /** True for a guest with nothing left: the next connection shows an ad first. */
-    fun needsAd(): Boolean = active() && !unlimited() && remainingBytes() <= 0L
 
     @Synchronized
     fun addUsage(bytes: Long) {
@@ -98,7 +88,7 @@ object V2GetGuest {
         MmkvManager.encodeSettings(KEY_USED, used() + bytes)
     }
 
-    /** The ad of a connection that has no quota left is on its way: the tunnel may stay up until it is over (at most ten minutes). */
+    /** The ads of a connection are on their way: the tunnel may stay up until they are over (at most ten minutes). */
     fun beginAdPhase() = MmkvManager.encodeSettings(KEY_PHASE, System.currentTimeMillis() + 10 * 60 * 1000L)
 
     fun endAdPhase() = MmkvManager.encodeSettings(KEY_PHASE, 0L)
@@ -107,54 +97,55 @@ object V2GetGuest {
 
     private const val KEY_AD_ON = "V2GET_GUEST_AD_ON"
     private const val KEY_AD_SECONDS = "V2GET_GUEST_AD_SECONDS"
-    private const val KEY_AD_MAX = "V2GET_GUEST_AD_MAX"
-    private const val KEY_AD_DAY = "V2GET_GUEST_AD_DAY"
-    private const val KEY_AD_COUNT = "V2GET_GUEST_AD_COUNT"
+    private const val KEY_ADS = "V2GET_GUEST_ADS_PER_CONNECTION"
+    private const val KEY_MINUTES = "V2GET_GUEST_SESSION_MINUTES"
+    private const val KEY_UNTIL = "V2GET_GUEST_SESSION_UNTIL"
 
-    /** What the panel says about the rewarded ad: whether it is on, how long to watch, how many resets a day. */
-    fun setAd(enabled: Boolean, seconds: Int, maxPerDay: Int) {
+    /** What the panel says about the ads: whether they are on, how long each is watched, how many a connection takes, and how long a connection may last. */
+    fun setAd(enabled: Boolean, seconds: Int, ads: Int, minutes: Int) {
         MmkvManager.encodeSettings(KEY_AD_ON, enabled)
         MmkvManager.encodeSettings(KEY_AD_SECONDS, seconds.toLong())
-        MmkvManager.encodeSettings(KEY_AD_MAX, maxPerDay.toLong())
+        MmkvManager.encodeSettings(KEY_ADS, ads.toLong())
+        MmkvManager.encodeSettings(KEY_MINUTES, minutes.toLong())
     }
 
     fun adSeconds(): Int = MmkvManager.decodeSettingsLong(KEY_AD_SECONDS, 15L).toInt().coerceIn(5, 60)
 
-    /** How many more times today this guest may watch an ad to get the day's quota back; 0 when the ad is off. */
-    @Synchronized
-    fun adResetsLeft(): Int {
-        // Until the panel has answered, the ad is on with three a day: a panel the phone cannot reach must not leave a guest with nothing.
-        if (!MmkvManager.decodeSettingsBool(KEY_AD_ON, true)) return 0
-        val max = MmkvManager.decodeSettingsLong(KEY_AD_MAX, 3L).toInt()
-        val done = if (MmkvManager.decodeSettingsString(KEY_AD_DAY) == LocalDate.now().toString()) {
-            MmkvManager.decodeSettingsLong(KEY_AD_COUNT, 0L).toInt()
-        } else 0
-        return (max - done).coerceAtLeast(0)
+    /** How many ads one connection of a guest takes (the panel sets it; 2 until it has answered). */
+    fun adsPerConnection(): Int = MmkvManager.decodeSettingsLong(KEY_ADS, 2L).toInt().coerceIn(1, 5)
+
+    /** How long one connection of a guest may last (the panel sets it; 120 minutes until it has answered). */
+    fun sessionMinutes(): Int = MmkvManager.decodeSettingsLong(KEY_MINUTES, 120L).toInt().coerceIn(5, 600)
+
+    /** Until the panel has answered, the ads are on: a panel the phone cannot reach must not leave a guest with nothing. */
+    fun adOn(): Boolean = MmkvManager.decodeSettingsBool(KEY_AD_ON, true)
+
+    fun adAvailable(): Boolean = active() && adOn()
+
+    /** True while the connection the guest paid for with its ads is still within its time. */
+    fun sessionActive(): Boolean = System.currentTimeMillis() < MmkvManager.decodeSettingsLong(KEY_UNTIL, 0L)
+
+    /** A guest whose time is over (or who never had any): the next connection shows the ads first. */
+    fun needsAd(): Boolean = active() && adOn() && !sessionActive()
+
+    /** The ads were watched: the connection may last as long as the panel set, counted from now. */
+    fun grantSession() = MmkvManager.encodeSettings(KEY_UNTIL, System.currentTimeMillis() + sessionMinutes() * 60_000L)
+
+    /**
+     * The connection ended: its time is over, and the next connection takes the ads again. A minute is left, so that
+     * the app's own restart of a tunnel (another server taking over) does not ask for the ads a second time.
+     */
+    fun endSession() {
+        val until = MmkvManager.decodeSettingsLong(KEY_UNTIL, 0L)
+        MmkvManager.encodeSettings(KEY_UNTIL, minOf(until, System.currentTimeMillis() + 60_000L))
     }
 
-    fun adAvailable(): Boolean = active() && adResetsLeft() > 0
-
-    /** The ad was watched: the amount the panel set is added to what is left, and the day's few ads are counted. */
-    @Synchronized
-    fun grant(bytes: Long) {
-        val today = LocalDate.now().toString()
-        val done = if (MmkvManager.decodeSettingsString(KEY_AD_DAY) == today) MmkvManager.decodeSettingsLong(KEY_AD_COUNT, 0L) else 0L
-        MmkvManager.encodeSettings(KEY_AD_DAY, today)
-        MmkvManager.encodeSettings(KEY_AD_COUNT, done + 1)
-        val left = if (unlimited()) 0L else remainingBytes()
-        MmkvManager.encodeSettings(KEY_GRANTED, left + bytes.coerceAtLeast(0L))
-        MmkvManager.encodeSettings(KEY_USED, 0L)
+    /** With the ads off in the panel a connection is free, but still limited to the same time. */
+    fun ensureFreeSession() {
+        if (active() && !adOn() && !sessionActive()) grantSession()
     }
 
-    /** The guest as a session, so the screens and the quota check treat it like an account (a guest with nothing left counts as at its limit). */
-    fun session(): V2GetSession {
-        if (unlimited()) return V2GetSession(token = "", username = "guest", quotaBytes = 0L, usedBytes = used(), expiresAt = "")
-        val quota = granted()
-        return V2GetSession(
-            token = "", username = "guest",
-            quotaBytes = quota.coerceAtLeast(1L),
-            usedBytes = if (quota <= 0L) 1L else used(),
-            expiresAt = "",
-        )
-    }
+    /** The guest as a session, so the screens treat it like an account: no volume limit, only the time of the connection counts. */
+    fun session(): V2GetSession =
+        V2GetSession(token = "", username = "guest", quotaBytes = 0L, usedBytes = used(), expiresAt = "")
 }

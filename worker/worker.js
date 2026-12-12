@@ -726,10 +726,11 @@ button:disabled{opacity:.5}
 <div id="p-set" hidden>
 <div class="card">
 <label>حداکثر دستگاه هر حساب (۰ = نامحدود)</label><input id="s-dev" type="number" min="0">
-<label>حجمی که مهمان با دیدن هر تبلیغ می‌گیرد (GB؛ ۰ = مهمان نامحدود و بدون تبلیغ)</label><input id="s-guest" type="number" min="0" step="0.5" dir="ltr">
+<label>(دیگر استفاده نمی‌شود: مهمان حجم محدود ندارد، فقط زمان اتصال دارد)</label><input id="s-guest" type="number" min="0" step="0.5" dir="ltr">
 <label>تبلیغ مهمان: کد HTML شبکه‌ی تبلیغاتی (خالی = غیرفعال)</label><textarea id="s-adhtml" rows="5" dir="ltr"></textarea>
 <label>مدت تماشای تبلیغ (ثانیه، ۵ تا ۶۰)</label><input id="s-adsec" type="number" min="5" max="60" dir="ltr">
-<label>حداکثر دفعات گرفتن حجم با تبلیغ در روز برای هر مهمان (۰ = تبلیغ خاموش)</label><input id="s-adres" type="number" min="0" max="20" dir="ltr">
+<label>تعداد تبلیغ برای هر اتصال مهمان (۱ تا ۵)</label><input id="s-adcount" type="number" min="1" max="5" dir="ltr">
+<label>حداکثر مدت هر اتصال مهمان (دقیقه، ۵ تا ۶۰۰)</label><input id="s-sessmin" type="number" min="5" max="600" dir="ltr">
 <div class="btns"><button id="s-save">ذخیره</button></div>
 <div class="muted">با ورود دستگاه جدید، قدیمی‌ترین نشست‌ها خارج می‌شوند. برای هر کاربر می‌توانید مقدار جدا هم بدهید (داخل برگه کاربر).</div>
 </div>
@@ -899,7 +900,7 @@ function load() {
     S.users = d.users || []; S.devs = d.userDevices || {}; S.release = d.release; S.ann = d.announcement; S.maxDevices = d.maxDevices || 0; S.guestCount = d.guestCount || 0; S.guestQuotaGB = d.guestQuotaGB === undefined ? 1 : d.guestQuotaGB;
     renderStats(); renderUsers(); renderRelease(); renderAnn();
     $("s-dev").value = S.maxDevices; $("s-guest").value = S.guestQuotaGB;
-    var ad = d.guestAd || {}; $("s-adhtml").value = ad.html || ""; $("s-adsec").value = ad.seconds || 15; $("s-adres").value = ad.resets === undefined ? 3 : ad.resets;
+    var ad = d.guestAd || {}; $("s-adhtml").value = ad.html || ""; $("s-adsec").value = ad.seconds || 15; $("s-adcount").value = ad.count || 2; $("s-sessmin").value = ad.minutes || 120;
   });
 }
 function patch(u, p, ok) {
@@ -1043,7 +1044,7 @@ $("a-save").onclick = function () {
   api("/api/v1/admin/announcement", { text: $("a-text").value, url: $("a-url").value.trim() }).then(function () { say("اعلان فعال شد"); return load(); }).catch(fail);
 };
 $("a-clear").onclick = function () { api("/api/v1/admin/announcement", { clear: true }).then(function () { say("اعلان برداشته شد"); return load(); }).catch(fail); };
-$("s-save").onclick = function () { api("/api/v1/admin/settings", { maxDevices: Number($("s-dev").value) || 0, guestQuotaGB: Number($("s-guest").value) || 0, guestAdHtml: $("s-adhtml").value, guestAdSeconds: Number($("s-adsec").value) || 15, guestAdResets: Number($("s-adres").value) || 0 }).then(function () { say("ذخیره شد"); return load(); }).catch(fail); };
+$("s-save").onclick = function () { api("/api/v1/admin/settings", { maxDevices: Number($("s-dev").value) || 0, guestQuotaGB: Number($("s-guest").value) || 0, guestAdHtml: $("s-adhtml").value, guestAdSeconds: Number($("s-adsec").value) || 15, guestAdCount: Number($("s-adcount").value) || 2, guestSessionMinutes: Number($("s-sessmin").value) || 120 }).then(function () { say("ذخیره شد"); return load(); }).catch(fail); };
 if (secret) { $("secret").value = secret; enter(); }
 </script>
 </body>
@@ -1127,6 +1128,16 @@ async function adminSettings(request, env) {
     const n = Math.floor(Number(body.guestAdSeconds));
     if (!Number.isFinite(n) || n < 5 || n > 60) return json({ error: "invalid_ad_seconds" }, 400);
     await putSetting(env, "guest_ad_seconds", n);
+  }
+  if (body.guestAdCount !== undefined) {
+    const n = Math.floor(Number(body.guestAdCount));
+    if (!Number.isFinite(n) || n < 1 || n > 5) return json({ error: "invalid_ad_count" }, 400);
+    await putSetting(env, "guest_ad_count", n);
+  }
+  if (body.guestSessionMinutes !== undefined) {
+    const n = Math.floor(Number(body.guestSessionMinutes));
+    if (!Number.isFinite(n) || n < 5 || n > 600) return json({ error: "invalid_session_minutes" }, 400);
+    await putSetting(env, "guest_session_minutes", n);
   }
   if (body.guestAdResets !== undefined) {
     const n = Math.floor(Number(body.guestAdResets));
@@ -1218,7 +1229,11 @@ async function guestAdConfig(env) {
   const secs = Number(await getSetting(env, "guest_ad_seconds"));
   const rawResets = await getSetting(env, "guest_ad_resets");
   const resets = rawResets === null || rawResets === "" ? 3 : Math.max(0, Math.min(20, Math.floor(Number(rawResets)) || 0));
-  return { html, seconds: Number.isFinite(secs) && secs >= 5 ? Math.min(60, Math.floor(secs)) : 15, resets };
+  const rawCount = await getSetting(env, "guest_ad_count");
+  const count = rawCount === null || rawCount === "" ? 2 : Math.max(1, Math.min(5, Math.floor(Number(rawCount)) || 2));
+  const rawMin = await getSetting(env, "guest_session_minutes");
+  const minutes = rawMin === null || rawMin === "" ? 120 : Math.max(5, Math.min(600, Math.floor(Number(rawMin)) || 120));
+  return { html, seconds: Number.isFinite(secs) && secs >= 5 ? Math.min(60, Math.floor(secs)) : 15, resets, count, minutes };
 }
 
 /** GET /ad: the page the app shows in its ad screen; it holds only the admin's ad code. */
@@ -1258,7 +1273,7 @@ async function guestPing(request, env, nowMs) {
   return json({
     ok: true,
     registered,
-    guestAd: { enabled: ad.html.trim() !== "" && ad.resets > 0, seconds: ad.seconds, resets: ad.resets },
+    guestAd: { enabled: ad.html.trim() !== "", seconds: ad.seconds, ads: ad.count, minutes: ad.minutes },
     guestQuotaBytes: await guestQuotaBytes(env),
     announcement: await announcementFor(request, env),
   });

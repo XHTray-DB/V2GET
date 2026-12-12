@@ -129,6 +129,7 @@ fun ConnectTab(
     onDismissAnnouncement: () -> Unit = {},
 ) {
     val connection = state.connection
+    val guest = state.session?.token.isNullOrEmpty()
     val connected = connection == V2GetConnection.Connected
     val server = state.servers.firstOrNull { it.guid == state.selectedGuid } ?: state.servers.firstOrNull()
     val serverName = server?.let { serverTitles(state.servers)[it.guid] } ?: stringResource(R.string.v2get_server_name)
@@ -206,8 +207,10 @@ fun ConnectTab(
             SpeedCard(R.string.v2get_upload, R.drawable.ic_v2g_arrow_up, connected, state.live.upSpeed, state.live.up, Modifier.weight(1f))
         }
         Spacer(Modifier.height(14.dp))
-        DailyUsageBar(state.session)
-        Spacer(Modifier.height(14.dp))
+        if (!guest) {
+            DailyUsageBar(state.session)
+            Spacer(Modifier.height(14.dp))
+        }
         // The whole card opens the server list: the swap icon on it is what the person taps to change the server.
         GlassCard(Modifier.fillMaxWidth()) {
             Row(
@@ -221,11 +224,12 @@ fun ConnectTab(
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(serverName, fontSize = 16.sp, fontWeight = FontWeight.Black, color = V2G.Ink)
-                    Text(stringResource(R.string.v2get_server_detail), fontSize = 12.sp, color = V2G.Muted)
+                    if (!guest) Text(stringResource(R.string.v2get_server_detail), fontSize = 12.sp, color = V2G.Muted)
                 }
                 V2Icon(R.drawable.ic_v2g_swap, V2G.Hot, 22.dp)
             }
         }
+        if (!guest) {
         Spacer(Modifier.height(14.dp))
         GlassCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(horizontal = 18.dp, vertical = 8.dp)) {
@@ -242,6 +246,7 @@ fun ConnectTab(
                     )
                 }
             }
+        }
         }
         Spacer(Modifier.height(24.dp))
     }
@@ -771,6 +776,7 @@ fun AccountTab(
             }
         }
         Spacer(Modifier.height(14.dp))
+        if (!session?.token.isNullOrEmpty()) {
         GlassCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(18.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -820,6 +826,7 @@ fun AccountTab(
                     }
                 }
             }
+        }
         }
         Spacer(Modifier.height(14.dp))
         SupportCard(

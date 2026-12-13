@@ -113,6 +113,7 @@ class V2GetMainActivity : HelperBaseComponentActivity() {
         if (savedInstanceState == null && V2GetPromoCounter.entryDue() && !V2GetAuthManager.isLoggedIn()) {
             promo = PromoKind.BANNER
         }
+        if (savedInstanceState == null) lifecycleScope.launch { viewModel.refreshAtEntry() }
         checkAndRequestPermission(PermissionType.POST_NOTIFICATIONS) {}
     }
 

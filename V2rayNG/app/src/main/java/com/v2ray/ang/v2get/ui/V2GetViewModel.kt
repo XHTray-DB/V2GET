@@ -277,6 +277,19 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
      * connection. Only while disconnected: the profiles of a running core are not touched. A failure keeps the
      * list as it was.
      */
+    /**
+     * On every entry into the app both lists are downloaded again, the Xray servers and the Aether hops, whether or
+     * not they were stale; a failure keeps what is stored. Only while disconnected.
+     */
+    suspend fun refreshAtEntry() {
+        if (_uiState.value.connection != V2GetConnection.Disconnected) return
+        withContext(Dispatchers.IO) {
+            V2GetConfigSource.refreshProfile()
+            V2GetConfigSource.aetherLinks()
+        }
+        refresh()
+    }
+
     suspend fun reloadServers() {
         if (_uiState.value.connection != V2GetConnection.Disconnected) return
         withContext(Dispatchers.IO) { V2GetConfigSource.refreshIfNeeded() }

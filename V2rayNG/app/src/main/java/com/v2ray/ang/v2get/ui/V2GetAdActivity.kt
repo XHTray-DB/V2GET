@@ -52,6 +52,7 @@ class V2GetAdActivity : AppCompatActivity() {
     private var completed = false
     private var waited = 0
     private var proxied = false
+    private var triedDirect = false
     private var total = 1
     private var index = 1
     private var adUrl = ""
@@ -128,6 +129,16 @@ class V2GetAdActivity : AppCompatActivity() {
 
                 override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
                     if (request?.isForMainFrame == true) { failed = true; render() }
+                    else if (request != null) {
+                        // The ad itself (a frame of the page) did not load: through the tunnel it is tried once straight,
+                        // and the reason is shown, so that a blocked ad host can be told from a broken tunnel.
+                        status.text = "${error?.description} (${request.url.host})"
+                        status.visibility = View.VISIBLE
+                        if (proxied && !triedDirect) {
+                            triedDirect = true
+                            ProxyController.getInstance().clearProxyOverride(Executor { it.run() }, Runnable { proxied = false; web.loadUrl("$adUrl?n=$index") })
+                        }
+                    }
                 }
 
                 // A tap on the ad opens in the browser: the ad screen itself never leaves the Worker's page.

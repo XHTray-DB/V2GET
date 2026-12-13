@@ -75,7 +75,12 @@ object V2GetAether {
     fun setActive(link: String) = MmkvManager.encodeSettings(KEY_ACTIVE, link)
 
     /** The active hop for the server [guid]; only the servers of the V2Get list are chained. */
-    fun activeFor(guid: String?): String? = null // no chain: an Aether server is the whole tunnel
+    fun activeFor(guid: String?): String? {
+        if (guid == null || guid == FALLBACK_GUID) return null
+        // An Aether server is the whole tunnel; only an Xray server dials through the hop.
+        if (MmkvManager.decodeServerConfig(guid)?.aetherLink != null) return null
+        return MmkvManager.decodeSettingsString(KEY_ACTIVE)?.takeIf { it.isNotBlank() }
+    }
 
     /** Adds the SOCKS outbound of the Aether core and points the main outbound's dialer at it. */
     fun chain(guid: String, config: V2rayConfig) {
@@ -123,6 +128,8 @@ object V2GetAether {
             }
         }
         if (target != null) {
+            // The hop: the Aether link whose peer answers fastest; the Xray server dials through it.
+            V2GetAether.pickBest(V2GetConfigSource.aetherLinks())
             V2GetConfigSource.selectServer(target)
             return false
         }

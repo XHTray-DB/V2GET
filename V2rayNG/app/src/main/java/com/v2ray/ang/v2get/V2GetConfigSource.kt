@@ -421,10 +421,11 @@ object V2GetConfigSource {
      */
     fun refreshProfile(): String? {
         if (isPaid()) return refreshPaid()
-        // The servers are the Aether links of config-a.js (each names its Psiphon region); no Xray list, no chain.
+        // The servers are the Xray links of conf2.json, each dialing through an Aether hop (Aether > Xray > internet);
+        // without that file the Aether links of config-a.js are the servers themselves.
         val downloadError: String? = null
         val primaryUris: List<String> = emptyList()
-        val uris = aetherUris()
+        val uris = secondaryUris().ifEmpty { aetherUris() }
         if (uris.isEmpty()) return "تنظیمات اتصال در دسترس نیست. اینترنت را بررسی کنید و دوباره امتحان کنید."
 
         val built = LinkedHashMap<String, Pair<V2GetServer, ProfileItem>>()

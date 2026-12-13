@@ -345,6 +345,7 @@ object CoreServiceManager {
         if (!aetherLink.isNullOrEmpty()) AetherCore.ensure(service, aetherLink) else AetherCore.stop()
         com.v2ray.ang.util.LogUtil.w(AppConfig.TAG, "V2GetFlow: core: aether ready in ${System.currentTimeMillis() - flowT0} ms")
         coreController.startLoop(content, tunFd)
+        if (!aetherLink.isNullOrEmpty()) com.v2ray.ang.v2get.V2GetAether.probeChain(AetherCore.socksPort(aetherLink), SettingsManager.getSocksPort())
         com.v2ray.ang.util.LogUtil.w(AppConfig.TAG, "V2GetFlow: core: xray loop started, running=${isRunning()} total ${System.currentTimeMillis() - flowT0} ms")
 
         if (!isRunning()) {

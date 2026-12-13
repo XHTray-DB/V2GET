@@ -94,6 +94,36 @@ object V2GetAether {
         main.ensureSockopt().dialerProxy = TAG_HOP
     }
 
+    /**
+     * Diagnosis of the chain, written to the log: one request through the Aether hop alone and one through the whole chain
+     * (the app's own SOCKS port), at two moments, so a dead hop can be told from a dead Xray server.
+     */
+    fun probeChain(aetherPort: Int, xrayPort: Int) {
+        Thread {
+            for (delayMs in longArrayOf(4_000L, 25_000L)) {
+                Thread.sleep(delayMs)
+                val a = probe(aetherPort)
+                val c = probe(xrayPort)
+                LogUtil.w(AppConfig.TAG, "V2GetFlow: probe after ${delayMs / 1000}s: hop-only[$aetherPort]=$a chain[$xrayPort]=$c")
+            }
+        }.apply { isDaemon = true }.start()
+    }
+
+    private fun probe(port: Int): String {
+        val t0 = System.currentTimeMillis()
+        return try {
+            val proxy = java.net.Proxy(java.net.Proxy.Type.SOCKS, java.net.InetSocketAddress("127.0.0.1", port))
+            val c = java.net.URL("https://cp.cloudflare.com/generate_204").openConnection(proxy) as java.net.HttpURLConnection
+            c.connectTimeout = 8_000
+            c.readTimeout = 8_000
+            val code = c.responseCode
+            c.disconnect()
+            "$code/${System.currentTimeMillis() - t0}ms"
+        } catch (e: Exception) {
+            "${e.javaClass.simpleName}/${System.currentTimeMillis() - t0}ms"
+        }
+    }
+
     private const val KEY_FALLBACK = "V2GET_AETHER_FALLBACK"
     private const val FALLBACK_GUID = "aether-psiphon"
     private const val CDN_SETS =

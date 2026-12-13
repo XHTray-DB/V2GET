@@ -52,6 +52,7 @@ class V2GetAdActivity : AppCompatActivity() {
     private var completed = false
     private var waited = 0
     private var proxied = false
+    private var proxyTries = 0
     private var triedDirect = false
     private var total = 1
     private var index = 1
@@ -196,8 +197,14 @@ class V2GetAdActivity : AppCompatActivity() {
                         config, Executor { it.run() },
                         Runnable { proxied = true; web.loadUrl(url) },
                     )
+                } else if (proxyTries < 15) {
+                    // No tunnel yet: the ad is never loaded straight (it would show the ads of the phone's own country);
+                    // the tunnel is waited for.
+                    proxyTries++
+                    handler.postDelayed({ loadThroughTunnel(url) }, 1_000L)
                 } else {
-                    web.loadUrl(url)
+                    failed = true
+                    render()
                 }
             }
         }.start()

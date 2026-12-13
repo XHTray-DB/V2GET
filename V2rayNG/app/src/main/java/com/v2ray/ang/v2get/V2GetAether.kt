@@ -83,6 +83,17 @@ object V2GetAether {
     }
 
     /** Adds the SOCKS outbound of the Aether core and points the main outbound's dialer at it. */
+    /**
+     * The ad network is let through: the "Block ads" rule of the routing sends its domain to the black hole, and the
+     * ad of a guest would never load. The rule goes first, so it wins over every other.
+     */
+    fun allowAds(config: V2rayConfig) {
+        config.routing.rules.add(
+            0,
+            V2rayConfig.RoutingBean.RulesBean(domain = listOf("domain:a-ads.com"), outboundTag = AppConfig.TAG_PROXY),
+        )
+    }
+
     fun chain(guid: String, config: V2rayConfig) {
         val link = activeFor(guid) ?: return
         val main = config.outbounds.firstOrNull { it.tag == AppConfig.TAG_PROXY } ?: return

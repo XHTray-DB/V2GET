@@ -341,6 +341,12 @@ object CoreServiceManager {
         // Aether servers run their own core first; every other server makes sure none is left running.
         val aetherLink = config.aetherLink ?: com.v2ray.ang.v2get.V2GetAether.activeFor(guid)
         val flowT0 = System.currentTimeMillis()
+        // The configuration the core is started with, for the report: the secrets are masked, the rest (server, transport, hop) is kept.
+        runCatching {
+            val masked = content.replace(Regex("\"(id|password|pass|publicKey|shortId|uuid|auth|user)\"\\s*:\\s*\"[^\"]*\""), "\"$1\":\"***\"")
+                .replace(Regex("\\s+"), " ")
+            masked.chunked(3_500).forEachIndexed { i, part -> LogUtil.w(AppConfig.TAG, "V2GetFlow: config[$i]: $part") }
+        }
         com.v2ray.ang.util.LogUtil.w(AppConfig.TAG, "V2GetFlow: core: chain=${!aetherLink.isNullOrEmpty()} aetherPort=${aetherLink?.let { AetherCore.socksPort(it) }} start")
         if (!aetherLink.isNullOrEmpty()) AetherCore.ensure(service, aetherLink) else AetherCore.stop()
         com.v2ray.ang.util.LogUtil.w(AppConfig.TAG, "V2GetFlow: core: aether ready in ${System.currentTimeMillis() - flowT0} ms")

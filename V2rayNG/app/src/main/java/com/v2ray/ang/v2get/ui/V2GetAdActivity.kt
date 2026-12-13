@@ -134,10 +134,6 @@ class V2GetAdActivity : AppCompatActivity() {
                         // and the reason is shown, so that a blocked ad host can be told from a broken tunnel.
                         status.text = "${error?.description} (${request.url.host})"
                         status.visibility = View.VISIBLE
-                        if (proxied && !triedDirect) {
-                            triedDirect = true
-                            ProxyController.getInstance().clearProxyOverride(Executor { it.run() }, Runnable { proxied = false; web.loadUrl("$adUrl?n=$index") })
-                        }
                     }
                 }
 

@@ -183,7 +183,10 @@ object V2GetConfigSource {
         null
     }
 
-    fun loadServers(): List<V2GetServer> {
+    /** The servers shown and used: Xray only; the Aether links are hops, never servers. */
+    fun loadServers(): List<V2GetServer> = loadAllServers().filter { it.family != "AETHER" }
+
+    private fun loadAllServers(): List<V2GetServer> {
         val json = MmkvManager.decodeSettingsString(KEY_SERVERS).orEmpty()
         if (json.isEmpty()) return emptyList()
         val countries = loadCountries()
@@ -425,7 +428,7 @@ object V2GetConfigSource {
         // without that file the Aether links of config-a.js are the servers themselves.
         val downloadError: String? = null
         val primaryUris: List<String> = emptyList()
-        val uris = secondaryUris().ifEmpty { aetherUris() }
+        val uris = secondaryUris()
         if (uris.isEmpty()) return "تنظیمات اتصال در دسترس نیست. اینترنت را بررسی کنید و دوباره امتحان کنید."
 
         val built = LinkedHashMap<String, Pair<V2GetServer, ProfileItem>>()
@@ -447,7 +450,7 @@ object V2GetConfigSource {
         if (built.isEmpty()) return parseError ?: "هیچ کانفیگ معتبری در فایل نبود."
 
         return try {
-            val stale = loadServers().map { it.guid }.filter { it !in built }
+            val stale = loadAllServers().map { it.guid }.filter { it !in built }
             built.values.forEach { (server, profile) -> MmkvManager.encodeServerConfig(server.guid, profile) }
             stale.forEach { MmkvManager.tryRemoveServer(it) }
             MmkvManager.encodeSettings(KEY_SERVERS, encodeServers(built.values.map { it.first }))

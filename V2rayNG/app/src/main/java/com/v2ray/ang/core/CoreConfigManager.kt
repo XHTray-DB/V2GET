@@ -86,6 +86,8 @@ object CoreConfigManager {
             // A test would measure the direct way out in place of the profile.
             if (lacksMainOutbound(v2rayConfig)) return mainOutboundFailure(context, guid)
             postProcessForSpeedtest(v2rayConfig)
+            // An Xray server is measured the way it is used: through the Aether hop.
+            com.v2ray.ang.v2get.V2GetAether.chain(guid, v2rayConfig)
             return toConfigResult(context, configContext, v2rayConfig)
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "Failed to get V2ray config for speedtest", e)

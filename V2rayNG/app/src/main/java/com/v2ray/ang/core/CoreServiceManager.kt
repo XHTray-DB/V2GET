@@ -284,6 +284,17 @@ object CoreServiceManager {
         isReload: Boolean = false,
         goesOn: () -> Boolean = { true },
     ): Boolean {
+        // An Xray server dials through an Aether hop: the hop is brought up first (the next link when one does not start),
+        // then the servers are tested for real through it, ten at a time, and the first one found is connected.
+        if (!isReload) {
+            val first = MmkvManager.getSelectServer()
+            val hop = com.v2ray.ang.v2get.V2GetAether.activeFor(first)
+            if (hop != null) {
+                if (!com.v2ray.ang.v2get.V2GetAether.ensureHop(service, hop)) error("هیچ‌کدام از هاپ‌های Aether بالا نیامد")
+                val picked = com.v2ray.ang.v2get.V2GetAether.pickWorkingServer(service)
+                LogUtil.w(AppConfig.TAG, "V2GetFlow: real test picked=${picked != null}")
+            }
+        }
         val guid = MmkvManager.getSelectServer() ?: error("No server selected")
         val config = MmkvManager.decodeServerConfig(guid) ?: error("Failed to decode server config")
 

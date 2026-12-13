@@ -87,6 +87,76 @@ object V2GetAether {
      * The ad network is let through: the "Block ads" rule of the routing sends its domain to the black hole, and the
      * ad of a guest would never load. The rule goes first, so it wins over every other.
      */
+    /**
+     * Brings the hop up: [link] first; when its core does not start, or the tunnel it opens does not carry a request,
+     * the next link (the same local port) is tried. True with the working link made the active one.
+     */
+    fun ensureHop(context: android.content.Context, link: String): Boolean {
+        val port = AetherCore.socksPort(link)
+        var others: List<String>? = null
+        var queue = listOf(link)
+        var i = 0
+        while (i < queue.size) {
+            val l = queue[i++]
+            try {
+                AetherCore.ensure(context, l)
+                // The port opens at once; the proof is a request through it.
+                val ms = V2GetPreflight.socksConnectMs(port, "www.gstatic.com", 443, 8_000)
+                if (ms > 0L) {
+                    MmkvManager.encodeSettings(KEY_ACTIVE, l)
+                    LogUtil.w(AppConfig.TAG, "V2GetFlow: hop ok (try $i) ${ms}ms")
+                    return true
+                }
+                LogUtil.w(AppConfig.TAG, "V2GetFlow: hop carries nothing (try $i), next")
+            } catch (e: Exception) {
+                LogUtil.w(AppConfig.TAG, "V2GetFlow: hop did not start (try $i): ${e.message}")
+            }
+            runCatching { AetherCore.stop() }
+            if (others == null) {
+                others = runCatching { V2GetConfigSource.aetherLinks() }.getOrDefault(emptyList())
+                queue = queue + others.filter { it != link && AetherCore.socksPort(it) == port }
+            }
+        }
+        return false
+    }
+
+    /**
+     * A real test of the Xray servers through the running hop, ten at a time: the first batch that holds a server which
+     * answers a request is the last one tried, and its fastest server becomes the selected one. The chosen guid, or null
+     * when none answered (the selection stays as it was).
+     */
+    fun pickWorkingServer(context: android.content.Context): String? {
+        val selected = MmkvManager.getSelectServer()
+        val bad = V2GetHealth.bad()
+        val all = V2GetConfigSource.loadServers().map { it.guid }
+        val ordered = listOfNotNull(selected).filter { it in all } + all.filter { it != selected && it !in bad }
+        val deadline = System.currentTimeMillis() + 75_000L
+        ordered.chunked(10).forEachIndexed { index, chunk ->
+            if (System.currentTimeMillis() > deadline) return null
+            val batch = "v2get-pick-${System.currentTimeMillis()}-$index"
+            val pool = Executors.newFixedThreadPool(chunk.size)
+            val results = try {
+                chunk.map { guid ->
+                    guid to pool.submit(Callable {
+                        val r = com.v2ray.ang.core.CoreConfigManager.getV2rayConfig4Speedtest(context, guid)
+                        if (!r.status) -1L
+                        else com.v2ray.ang.core.CoreNativeManager.measureOutboundDelay(r.content, "https://www.gstatic.com/generate_204", batch)
+                    })
+                }.map { (g, f) -> g to runCatching { f.get() }.getOrDefault(-1L) }
+            } finally {
+                pool.shutdownNow()
+            }
+            val best = results.filter { it.second > 0L }.minByOrNull { it.second }
+            LogUtil.w(AppConfig.TAG, "V2GetFlow: real test batch ${index + 1}: ${results.count { it.second > 0L }}/${chunk.size} answered")
+            if (best != null) {
+                V2GetConfigSource.selectServer(best.first)
+                MmkvManager.setSelectServer(best.first)
+                return best.first
+            }
+        }
+        return null
+    }
+
     fun allowAds(config: V2rayConfig) {
         config.routing.rules.add(
             0,

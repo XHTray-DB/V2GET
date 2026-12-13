@@ -288,7 +288,14 @@ class V2GetAdActivity : AppCompatActivity() {
             // The bar is the playing of the ads: every ad takes its share of it.
             val each = V2GetGuest.adSeconds().coerceAtLeast(1)
             val done = if (completed) 1f else (((index - 1) * each + (each - left.coerceIn(0, each))).toFloat() / (total * each))
-            progress.progress = (done.coerceIn(0f, 1f) * 1000).toInt()
+            val target = (done.coerceIn(0f, 1f) * 1000).toInt()
+            if (target != progress.progress) {
+                // One second of travel for one second of ad: the bar slides instead of jumping.
+                android.animation.ObjectAnimator.ofInt(progress, "progress", progress.progress, target).apply {
+                    duration = 1_000L
+                    interpolator = android.view.animation.LinearInterpolator()
+                }.start()
+            }
         }
         web.visibility = if (loaded) View.VISIBLE else View.INVISIBLE
         when {
@@ -305,7 +312,7 @@ class V2GetAdActivity : AppCompatActivity() {
                 button.setOnClickListener { setResult(RESULT_OK); finish() }
             }
             left > 0 -> {
-                status.text = if (!loaded) "در حال بارگذاری تبلیغ…" else "در حال ثابت کردن اتصال… در صورت خروج، اتصال قطع می‌شود"
+                status.text = if (!loaded) "در حال پایدار کردن اتصال…" else "در حال پایدار کردن اتصال… در صورت خروج، اتصال قطع می‌شود"
                 button.visibility = View.GONE
             }
             else -> {

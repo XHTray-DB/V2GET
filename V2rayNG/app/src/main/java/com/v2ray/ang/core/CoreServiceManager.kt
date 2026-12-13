@@ -341,11 +341,11 @@ object CoreServiceManager {
         // Aether servers run their own core first; every other server makes sure none is left running.
         val aetherLink = config.aetherLink ?: com.v2ray.ang.v2get.V2GetAether.activeFor(guid)
         val flowT0 = System.currentTimeMillis()
-        com.v2ray.ang.util.LogUtil.i(AppConfig.TAG, "V2GetFlow: core: chain=${!aetherLink.isNullOrEmpty()} aetherPort=${aetherLink?.let { AetherCore.socksPort(it) }} start")
+        com.v2ray.ang.util.LogUtil.w(AppConfig.TAG, "V2GetFlow: core: chain=${!aetherLink.isNullOrEmpty()} aetherPort=${aetherLink?.let { AetherCore.socksPort(it) }} start")
         if (!aetherLink.isNullOrEmpty()) AetherCore.ensure(service, aetherLink) else AetherCore.stop()
-        com.v2ray.ang.util.LogUtil.i(AppConfig.TAG, "V2GetFlow: core: aether ready in ${System.currentTimeMillis() - flowT0} ms")
+        com.v2ray.ang.util.LogUtil.w(AppConfig.TAG, "V2GetFlow: core: aether ready in ${System.currentTimeMillis() - flowT0} ms")
         coreController.startLoop(content, tunFd)
-        com.v2ray.ang.util.LogUtil.i(AppConfig.TAG, "V2GetFlow: core: xray loop started, running=${isRunning()} total ${System.currentTimeMillis() - flowT0} ms")
+        com.v2ray.ang.util.LogUtil.w(AppConfig.TAG, "V2GetFlow: core: xray loop started, running=${isRunning()} total ${System.currentTimeMillis() - flowT0} ms")
 
         if (!isRunning()) {
             AetherCore.stop()

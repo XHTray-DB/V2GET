@@ -332,7 +332,7 @@ class V2GetViewModel(private val dataSource: MainDataSource) : ViewModel() {
      * the figures stored at the last sync decide then, as [beginStart] checks.
      */
     suspend fun prepareStart(auto: Boolean = false, forceBest: Boolean = false): Boolean {
-        com.v2ray.ang.util.LogUtil.i(com.v2ray.ang.AppConfig.TAG, "V2GetFlow: prepare: begin auto=$auto")
+        com.v2ray.ang.util.LogUtil.w(com.v2ray.ang.AppConfig.TAG, "V2GetFlow: prepare: begin auto=$auto")
         _uiState.update { it.copy(connection = V2GetConnection.Connecting) }
         var update: com.v2ray.ang.v2get.V2GetUpdateInfo? = null
         var blocked: com.v2ray.ang.v2get.V2GetBlockReason? = null

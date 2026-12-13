@@ -131,12 +131,12 @@ class V2GetAdActivity : AppCompatActivity() {
             webViewClient = object : WebViewClient() {
                 override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                     pageError = false
-                    com.v2ray.ang.util.LogUtil.i(com.v2ray.ang.AppConfig.TAG, "V2GetFlow: ad: page started $url proxied=$proxied")
+                    com.v2ray.ang.util.LogUtil.w(com.v2ray.ang.AppConfig.TAG, "V2GetFlow: ad: page started $url proxied=$proxied")
                 }
 
                 override fun onPageFinished(view: WebView?, url: String?) {
                     if (!failed && !pageError) loaded = true
-                    com.v2ray.ang.util.LogUtil.i(com.v2ray.ang.AppConfig.TAG, "V2GetFlow: ad: page finished loaded=$loaded index=$index/$total")
+                    com.v2ray.ang.util.LogUtil.w(com.v2ray.ang.AppConfig.TAG, "V2GetFlow: ad: page finished loaded=$loaded index=$index/$total")
                     render()
                     // The ad fills the whole screen: its frame is stretched (now, and again when a late script adds it).
                     val fill = "(function(){var m=document.createElement('meta');m.name='viewport';m.content='width=device-width,initial-scale=1';document.head.appendChild(m);" +
@@ -147,7 +147,7 @@ class V2GetAdActivity : AppCompatActivity() {
                 }
 
                 override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
-                    com.v2ray.ang.util.LogUtil.i(com.v2ray.ang.AppConfig.TAG, "V2GetFlow: ad: error main=${request?.isForMainFrame} host=${request?.url?.host} ${error?.description} retries=$retries proxied=$proxied")
+                    com.v2ray.ang.util.LogUtil.w(com.v2ray.ang.AppConfig.TAG, "V2GetFlow: ad: error main=${request?.isForMainFrame} host=${request?.url?.host} ${error?.description} retries=$retries proxied=$proxied")
                     if (request?.isForMainFrame == true) {
                         pageError = true
                         loaded = false

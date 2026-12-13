@@ -45,6 +45,7 @@ class V2GetAdActivity : AppCompatActivity() {
     private lateinit var button: Button
     private lateinit var web: WebView
     private lateinit var spinner: android.widget.ProgressBar
+    private lateinit var progress: android.widget.ProgressBar
     private var left = 0
     private var loaded = false
     private var failed = false
@@ -207,14 +208,27 @@ class V2GetAdActivity : AppCompatActivity() {
             setBackgroundColor(Color.BLACK)
             addView(web, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             addView(spinner, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
-            val bar = LinearLayout(this@V2GetAdActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                layoutDirection = View.LAYOUT_DIRECTION_LTR
-                addView(status, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-                addView(button, LinearLayout.LayoutParams((40 * dp).toInt(), (40 * dp).toInt()).apply { marginStart = (8 * dp).toInt() })
+            // The bar at the top: what is going on, an X when the screen may be closed, and under them the playing of the ads.
+            progress = android.widget.ProgressBar(this@V2GetAdActivity, null, android.R.attr.progressBarStyleHorizontal).apply {
+                max = 1000
+                progressTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#F5B800"))
+                progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#55FFFFFF"))
             }
-            addView(bar, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply {
+            val bar = LinearLayout(this@V2GetAdActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(
+                    LinearLayout(this@V2GetAdActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        layoutDirection = View.LAYOUT_DIRECTION_RTL
+                        addView(status, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                        addView(button, LinearLayout.LayoutParams((40 * dp).toInt(), (40 * dp).toInt()).apply { marginStart = (8 * dp).toInt() })
+                    },
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+                )
+                addView(progress, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (6 * dp).toInt()).apply { topMargin = (8 * dp).toInt() })
+            }
+            addView(bar, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP).apply {
                 setMargins(pad, (44 * dp).toInt(), pad, 0)
             })
         }
@@ -267,6 +281,12 @@ class V2GetAdActivity : AppCompatActivity() {
     }
 
     private fun renderInner() {
+        if (::progress.isInitialized) {
+            // The bar is the playing of the ads: every ad takes its share of it.
+            val each = V2GetGuest.adSeconds().coerceAtLeast(1)
+            val done = if (completed) 1f else (((index - 1) * each + (each - left.coerceIn(0, each))).toFloat() / (total * each))
+            progress.progress = (done.coerceIn(0f, 1f) * 1000).toInt()
+        }
         web.visibility = if (loaded) View.VISIBLE else View.INVISIBLE
         when {
             failed -> {
@@ -282,7 +302,7 @@ class V2GetAdActivity : AppCompatActivity() {
                 button.setOnClickListener { setResult(RESULT_OK); finish() }
             }
             left > 0 -> {
-                status.text = if (!loaded) "در حال بارگذاری تبلیغ…" else "تبلیغ $index از $total · $left ثانیه"
+                status.text = if (!loaded) "در حال بارگذاری تبلیغ…" else "در حال ثابت کردن اتصال… در صورت خروج، اتصال قطع می‌شود"
                 button.visibility = View.GONE
             }
             else -> {

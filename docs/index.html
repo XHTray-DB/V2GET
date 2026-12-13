@@ -103,6 +103,9 @@
     [hidden]{display:none!important}
     @media(max-width:800px){.hero{grid-template-columns:1fr;padding:75px 0 50px;gap:25px}.visual{min-height:340px}.grid{grid-template-columns:repeat(2,1fr)}.download-area{grid-template-columns:1fr}.steps{grid-template-columns:1fr}.navlinks{display:none}.menu-btn{display:block}.support{align-items:flex-start;flex-direction:column}}
     @media(max-width:520px){.wrap{width:min(100% - 28px,var(--max))}header{height:70px}.hero{padding-top:57px}h1{font-size:42px}.grid,.privacy-grid{grid-template-columns:1fr}.app-card{width:88%}.floating{left:0;bottom:5px}.download-card{padding:20px}.support{padding:24px}}
+    .ad-slot{margin:6px auto;max-width:728px;min-height:90px;border:1px solid var(--line);border-radius:16px;background:rgba(13,23,40,.6);overflow:hidden;position:relative}
+    .ad-slot::before{content:"تبلیغات";position:absolute;top:6px;inset-inline-start:10px;font-size:10px;color:#71849e;z-index:1}
+    .ad-slot iframe{display:block;width:100%;height:100px;border:0;margin:0 auto}
   </style>
 </head>
 <body>
@@ -149,6 +152,8 @@
     </div>
   </div>
 
+  <div class="wrap"><div class="ad-slot" data-ad></div></div>
+
   <section id="features">
     <div class="wrap">
       <div class="section-head"><div class="kicker" data-fa="V2GET در یک نگاه" data-en="V2GET AT A GLANCE">V2GET در یک نگاه</div><h2 data-fa="ابزار اتصال، بدون پیچیدگی اضافه" data-en="Connection tools, without the extra noise">ابزار اتصال، بدون پیچیدگی اضافه</h2><p data-fa="چیزهایی که درباره V2GET باید بدانید؛ روشن، کاربردی و بدون وعده‌های اغراق‌آمیز." data-en="What you should know about V2GET — clear, practical, and without exaggerated promises.">چیزهایی که درباره V2GET باید بدانید؛ روشن، کاربردی و بدون وعده‌های اغراق‌آمیز.</p></div>
@@ -189,6 +194,8 @@
     </div>
   </section>
 
+  <div class="wrap"><div class="ad-slot" data-ad></div></div>
+
   <section id="install">
     <div class="wrap">
       <div class="section-head"><div class="kicker" data-fa="شروع کار" data-en="GETTING STARTED">شروع کار</div><h2 data-fa="نصب در چند مرحله" data-en="Install in a few steps">نصب در چند مرحله</h2><p data-fa="برای نصب فایل APK دانلودشده، این مراحل را دنبال کنید." data-en="Follow these steps to install the downloaded APK.">برای نصب فایل APK دانلودشده، این مراحل را دنبال کنید.</p></div>
@@ -199,6 +206,8 @@
       </div>
     </div>
   </section>
+
+  <div class="wrap"><div class="ad-slot" data-ad></div></div>
 
   <section id="privacy">
     <div class="wrap">
@@ -225,6 +234,8 @@
     </div>
   </section>
 
+  <div class="wrap"><div class="ad-slot" data-ad></div></div>
+
   <section>
     <div class="wrap support">
       <div><div class="kicker" data-fa="نیاز به راهنمایی داری؟" data-en="NEED A HAND?">نیاز به راهنمایی داری؟</div><h2 data-fa="با توسعه‌دهنده در ارتباط باش." data-en="Get in touch with the developer.">با توسعه‌دهنده در ارتباط باش.</h2><p data-fa="برای گزارش مشکل یا پرسیدن سؤال، از راه ارتباطی رسمی استفاده کن." data-en="For questions or issue reports, use the project's support contact.">برای گزارش مشکل یا پرسیدن سؤال، از راه ارتباطی رسمی استفاده کن.</p></div>
@@ -242,6 +253,18 @@
 </footer>
 
 <script>
+  // The ad unit of the page: every slot (data-ad) gets the same a-ads frame; change the number to change the unit.
+  (function () {
+    var AD_UNIT = "2465211";
+    document.querySelectorAll("[data-ad]").forEach(function (slot) {
+      var f = document.createElement("iframe");
+      f.src = "https://acceptable.a-ads.com/" + AD_UNIT + "/?size=Adaptive";
+      f.loading = "lazy";
+      f.setAttribute("data-aa", AD_UNIT);
+      f.title = "ad";
+      slot.appendChild(f);
+    });
+  })();
   const $ = (s) => document.querySelector(s);
   let language = "fa";
   function setLanguage(next) {

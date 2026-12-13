@@ -44,6 +44,7 @@ class V2GetAdActivity : AppCompatActivity() {
     private lateinit var status: TextView
     private lateinit var button: Button
     private lateinit var web: WebView
+    private lateinit var spinner: android.widget.ProgressBar
     private var left = 0
     private var loaded = false
     private var failed = false
@@ -126,6 +127,13 @@ class V2GetAdActivity : AppCompatActivity() {
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     if (!failed) loaded = true
+                    render()
+                    // The ad fills the whole screen: its frame is stretched (now, and again when a late script adds it).
+                    val fill = "(function(){var m=document.createElement('meta');m.name='viewport';m.content='width=device-width,initial-scale=1';document.head.appendChild(m);" +
+                        "document.documentElement.style.cssText='margin:0;height:100%';document.body.style.cssText='margin:0;height:100%';" +
+                        "var f=document.querySelectorAll('iframe');for(var i=0;i<f.length;i++){f[i].style.cssText='position:fixed;left:0;top:0;width:100vw;height:100vh;border:0';f[i].removeAttribute('width');f[i].removeAttribute('height');}})()"
+                    view?.evaluateJavascript(fill, null)
+                    view?.postDelayed({ view.evaluateJavascript(fill, null) }, 1_500L)
                 }
 
                 override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
@@ -163,7 +171,14 @@ class V2GetAdActivity : AppCompatActivity() {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             fitsSystemWindows = true
             addView(status, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            spinner = android.widget.ProgressBar(this@V2GetAdActivity)
+            addView(
+                android.widget.FrameLayout(this@V2GetAdActivity).apply {
+                    addView(web, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                    addView(spinner, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+                },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f),
+            )
             addView(button, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 setMargins(pad, pad, pad, pad)
             })
@@ -211,7 +226,8 @@ class V2GetAdActivity : AppCompatActivity() {
     }
 
     private fun render() {
-        try { renderInner() } finally { status.visibility = if (status.text.isNullOrEmpty()) View.GONE else View.VISIBLE }
+        try { renderInner() } finally {
+            if (::spinner.isInitialized) spinner.visibility = if (!loaded && !failed) View.VISIBLE else View.GONE status.visibility = if (status.text.isNullOrEmpty()) View.GONE else View.VISIBLE }
     }
 
     private fun renderInner() {
@@ -225,7 +241,7 @@ class V2GetAdActivity : AppCompatActivity() {
             }
             left > 0 -> {
                 status.text = when {
-                    !loaded -> ""
+                    !loaded -> "در حال بارگذاری تبلیغ؛ لطفاً چند لحظه صبر کنید…"
                     tunnel -> ""
                     else -> ""
                 }
@@ -269,6 +285,10 @@ class V2GetAdActivity : AppCompatActivity() {
     /** Leaving the screen by any way (home, another app, a call) before the volume was added ends the tunnel, with nothing given. */
     override fun onStop() {
         if (tunnel && !completed && !isFinishing && !isChangingConfigurations) {
+            // Leaving ends the connection at once, here, whether or not the main screen is there to hear the result.
+            V2GetGuest.endAdPhase()
+            V2GetGuest.endSession()
+            runCatching { com.v2ray.ang.core.LauncherManager.stopService(applicationContext) }
             setResult(RESULT_CANCELED)
             finish()
         }

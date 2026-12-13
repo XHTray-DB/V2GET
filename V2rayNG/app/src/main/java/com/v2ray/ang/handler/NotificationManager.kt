@@ -49,7 +49,7 @@ object NotificationManager {
     fun setStatusLine(text: String?) {
         statusLine = text
         val builder = mBuilder ?: return
-        val content = composeContentText()
+        val content = "VPN is on"
         builder.setStyle(NotificationCompat.BigTextStyle().bigText(content))
         builder.setContentText(content)
         getNotificationManager()?.notify(NOTIFICATION_ID, builder.build())
@@ -123,6 +123,7 @@ object NotificationManager {
             .setColor(0xFF1C1F26.toInt())
             // V2GET: the notification is the app's own, named and drawn as V2GET; the server stays a sub-line.
             .setContentTitle(service.getString(R.string.app_name))
+            .setContentText("VPN is on")
             // The name of the configuration is never shown: only the place the tunnel exits in, once it is known.
             .setSubText(locationText(MmkvManager.getSelectServer()))
             .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -130,16 +131,6 @@ object NotificationManager {
             .setShowWhen(false)
             .setOnlyAlertOnce(true)
             .setContentIntent(contentPendingIntent)
-            .addAction(
-                R.drawable.ic_delete_24dp,
-                service.getString(R.string.notification_action_stop_v2ray),
-                stopV2RayPendingIntent
-            )
-            .addAction(
-                R.drawable.ic_restore_24dp,
-                service.getString(R.string.title_service_restart),
-                restartV2RayPendingIntent
-            )
 
         //mBuilder?.setDefaults(NotificationCompat.FLAG_ONLY_ALERT_ONCE)
 

@@ -227,7 +227,8 @@ class V2GetAdActivity : AppCompatActivity() {
 
     private fun render() {
         try { renderInner() } finally {
-            if (::spinner.isInitialized) spinner.visibility = if (!loaded && !failed) View.VISIBLE else View.GONE status.visibility = if (status.text.isNullOrEmpty()) View.GONE else View.VISIBLE }
+            if (::spinner.isInitialized) spinner.visibility = if (!loaded && !failed) View.VISIBLE else View.GONE
+            status.visibility = if (status.text.isNullOrEmpty()) View.GONE else View.VISIBLE }
     }
 
     private fun renderInner() {

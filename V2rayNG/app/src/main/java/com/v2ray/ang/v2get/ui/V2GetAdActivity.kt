@@ -58,10 +58,12 @@ class V2GetAdActivity : AppCompatActivity() {
     private var total = 1
     private var index = 1
     private var adUrl = ""
+    private var pageError = false
+    private var retries = 0
 
     companion object {
         const val EXTRA_TUNNEL = "v2get_ad_tunnel"
-        private const val LOAD_TIMEOUT_S = 45
+        private const val LOAD_TIMEOUT_S = 100
 
         /** True while the ad screen is open: the main screen does not start a second one. */
         @Volatile var showing: Boolean = false
@@ -103,7 +105,8 @@ class V2GetAdActivity : AppCompatActivity() {
         showing = true
         // Back does nothing while the ad runs after a connection; it closes the screen in the other cases.
         onBackPressedDispatcher.addCallback(this) {
-            if (!tunnel || failed) { setResult(RESULT_CANCELED); finish() }
+            if (completed) { setResult(RESULT_OK); finish() }
+            else if (!tunnel || failed) { setResult(RESULT_CANCELED); finish() }
         }
         left = V2GetGuest.adSeconds()
         total = V2GetGuest.adsPerConnection()
@@ -125,8 +128,12 @@ class V2GetAdActivity : AppCompatActivity() {
             settings.allowContentAccess = false
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             webViewClient = object : WebViewClient() {
+                override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                    pageError = false
+                }
+
                 override fun onPageFinished(view: WebView?, url: String?) {
-                    if (!failed) loaded = true
+                    if (!failed && !pageError) loaded = true
                     render()
                     // The ad fills the whole screen: its frame is stretched (now, and again when a late script adds it).
                     val fill = "(function(){var m=document.createElement('meta');m.name='viewport';m.content='width=device-width,initial-scale=1';document.head.appendChild(m);" +
@@ -137,12 +144,17 @@ class V2GetAdActivity : AppCompatActivity() {
                 }
 
                 override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
-                    if (request?.isForMainFrame == true) { failed = true; render() }
-                    else if (request != null) {
-                        // The ad itself (a frame of the page) did not load: through the tunnel it is tried once straight,
-                        // and the reason is shown, so that a blocked ad host can be told from a broken tunnel.
-                        status.text = "${error?.description} (${request.url.host})"
-                        status.visibility = View.VISIBLE
+                    if (request?.isForMainFrame == true) {
+                        pageError = true
+                        loaded = false
+                        // The tunnel's Aether hop can need a while to come up: the page is tried again every few seconds.
+                        if (tunnel && retries < 12) {
+                            retries++
+                            handler.postDelayed({ if (!completed && !failed) web.loadUrl("$adUrl?n=$index") }, 4_000L)
+                        } else {
+                            failed = true
+                        }
+                        render()
                     }
                 }
 
@@ -165,22 +177,45 @@ class V2GetAdActivity : AppCompatActivity() {
             visibility = if (tunnel) View.GONE else View.VISIBLE
             setOnClickListener { claim() }
         }
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#0B0F1A"))
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-            fitsSystemWindows = true
-            addView(status, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            spinner = android.widget.ProgressBar(this@V2GetAdActivity)
-            addView(
-                android.widget.FrameLayout(this@V2GetAdActivity).apply {
-                    addView(web, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-                    addView(spinner, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
-                },
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f),
-            )
-            addView(button, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                setMargins(pad, pad, pad, pad)
+        // Full screen, like a rewarded ad: the ad fills the screen, a pill at the top shows the time, an X closes it.
+        status.apply {
+            textSize = 14f
+            setTextColor(Color.parseColor("#1B1B1F"))
+            setPadding((16 * dp).toInt(), (10 * dp).toInt(), (16 * dp).toInt(), (10 * dp).toInt())
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 40 * dp
+                setColor(Color.parseColor("#E6E6E6"))
+            }
+        }
+        button.apply {
+            text = "✕"
+            textSize = 18f
+            setTextColor(Color.parseColor("#1B1B1F"))
+            isAllCaps = false
+            setPadding(0, 0, 0, 0)
+            minWidth = 0
+            minHeight = 0
+            isEnabled = true
+            visibility = View.GONE
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(Color.WHITE)
+            }
+        }
+        spinner = android.widget.ProgressBar(this)
+        val root = android.widget.FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            addView(web, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            addView(spinner, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+            val bar = LinearLayout(this@V2GetAdActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutDirection = View.LAYOUT_DIRECTION_LTR
+                addView(status, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                addView(button, LinearLayout.LayoutParams((40 * dp).toInt(), (40 * dp).toInt()).apply { marginStart = (8 * dp).toInt() })
+            }
+            addView(bar, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply {
+                setMargins(pad, (44 * dp).toInt(), pad, 0)
             })
         }
         setContentView(root)
@@ -232,27 +267,42 @@ class V2GetAdActivity : AppCompatActivity() {
     }
 
     private fun renderInner() {
+        web.visibility = if (loaded) View.VISIBLE else View.INVISIBLE
         when {
             failed -> {
-                status.text = "بارگذاری تبلیغ ناموفق بود؛ اینترنت را بررسی کنید و دوباره امتحان کنید."
+                status.text = "بارگذاری تبلیغ ناموفق بود؛ برای تلاش دوباره لمس کنید"
+                status.setOnClickListener { retry() }
                 button.visibility = View.VISIBLE
-                button.text = "بستن"
-                button.isEnabled = true
                 button.setOnClickListener { setResult(RESULT_CANCELED); finish() }
             }
+            completed -> {
+                status.text = "اتصال شما فعال شد"
+                status.setOnClickListener(null)
+                button.visibility = View.VISIBLE
+                button.setOnClickListener { setResult(RESULT_OK); finish() }
+            }
             left > 0 -> {
-                status.text = when {
-                    !loaded -> "در حال بارگذاری تبلیغ؛ لطفاً چند لحظه صبر کنید…"
-                    tunnel -> ""
-                    else -> ""
-                }
-                button.isEnabled = false
+                status.text = if (!loaded) "در حال بارگذاری تبلیغ…" else "تبلیغ $index از $total · $left ثانیه"
+                button.visibility = View.GONE
             }
             else -> {
-                status.text = "تمام شد. برای فعال‌سازی اتصال دکمه را بزنید."
-                button.isEnabled = true
+                status.text = "تمام شد؛ برای فعال‌سازی اتصال ✕ را لمس کنید"
+                button.visibility = View.VISIBLE
+                button.setOnClickListener { claim() }
             }
         }
+    }
+
+    private fun retry() {
+        failed = false
+        pageError = false
+        loaded = false
+        waited = 0
+        retries = 0
+        render()
+        web.loadUrl("$adUrl?n=$index")
+        handler.removeCallbacks(tick)
+        handler.postDelayed(tick, 1_000L)
     }
 
     private fun claim() {
@@ -267,10 +317,11 @@ class V2GetAdActivity : AppCompatActivity() {
     /** After a connection: the time is over, so the volume is added and the screen closes at once; the main screen ends the tunnel. */
     private fun finishWithGrant() {
         if (completed || !V2GetGuest.adAvailable()) return
+        // The connection is granted now; the person closes the screen with the X when they like (leaving does not cut it).
         completed = true
         V2GetGuest.grantSession()
         setResult(RESULT_OK)
-        finish()
+        render()
     }
 
     override fun onResume() {

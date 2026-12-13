@@ -129,7 +129,9 @@ object V2GetAether {
         }
         if (target != null) {
             // The hop: the Aether link whose peer answers fastest; the Xray server dials through it.
-            V2GetAether.pickBest(V2GetConfigSource.aetherLinks())
+            val hops = V2GetConfigSource.aetherLinks()
+            V2GetAether.pickBest(hops)
+            com.v2ray.ang.util.LogUtil.i("V2GetFlow", "choose: xray=${V2GetConfigSource.loadServers().size} hops=${hops.size} active=${!MmkvManager.decodeSettingsString(KEY_ACTIVE).isNullOrBlank()}")
             V2GetConfigSource.selectServer(target)
             return false
         }

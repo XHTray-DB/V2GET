@@ -35,7 +35,7 @@ object V2GetReport {
 
     /** The last lines of the app's log, as the log screen reads it. Blocking. */
     private fun readLog(): String = try {
-        val command = arrayOf("logcat", "-d", "-v", "time", "-t", "1500", "-s", "GoLog,${AppConfig.ANG_PACKAGE},AndroidRuntime,System.err")
+        val command = arrayOf("logcat", "-d", "-v", "time", "-t", "1500", "-s", "GoLog,${AppConfig.ANG_PACKAGE},V2GetFlow,AndroidRuntime,System.err")
         Runtime.getRuntime().exec(command).inputStream.bufferedReader().use { it.readText() }
     } catch (_: Exception) {
         ""
